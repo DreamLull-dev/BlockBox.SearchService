@@ -6073,17 +6073,19 @@ namespace BlockBox
             {
                 SidebarAddBt.HorizontalAlignment = HorizontalAlignment.Stretch;
                 SidebarAddBt.CornerRadius = new CornerRadius(18.5);
-                AddBtnText.Visibility = Visibility.Visible;
+                // 动画期间只保留居中的图标，避免文字占位把“+”推到左侧；动画结束再显示文字。
+                AddBtnText.Visibility = Visibility.Collapsed;
                 AddBtnText.Opacity = 0;
                 AddBtnIcon.FontSize = 14;
-                SidebarAddBt.Padding = new Thickness(12, 0, 12, 0);
+                SidebarAddBt.Padding = new Thickness(0, 0, 0, 0);
                 ToggleSidebarIcon.Glyph = "\uE76B";
             }
             else
             {
                 SidebarAddBt.HorizontalAlignment = HorizontalAlignment.Center;
                 SidebarAddBt.CornerRadius = new CornerRadius(18);
-                AddBtnText.Visibility = Visibility.Visible;
+                AddBtnText.Visibility = Visibility.Collapsed;
+                AddBtnText.Opacity = 0;
                 AddBtnIcon.FontSize = 13;
                 SidebarAddBt.Padding = new Thickness(0, 0, 0, 0);
                 ToggleSidebarIcon.Glyph = "\uE76C";
@@ -6411,6 +6413,7 @@ namespace BlockBox
                     if (_isSidebarExpanded)
                     {
                         AddBtnText.Visibility = Visibility.Visible;
+                        AddBtnText.Opacity = 1;
                         AddBtnIcon.FontSize = 14;
                         SidebarAddBt.Padding = new Thickness(12, 0, 12, 0);
                     }
@@ -6418,6 +6421,7 @@ namespace BlockBox
                     {
                         // 收起动画结束后隐藏文字，去掉 StackPanel 的 spacing，保证“+”严格居中。
                         AddBtnText.Visibility = Visibility.Collapsed;
+                        AddBtnText.Opacity = 0;
                         AddBtnIcon.FontSize = 13;
                         SidebarAddBt.Padding = new Thickness(0, 0, 0, 0);
                     }
@@ -10152,7 +10156,7 @@ namespace BlockBox
             SidebarAddBt.Background = sharedBackgroundBrush;
             // “自定义背景色”（PrimaryBackground）带透明度时，给添加按钮加 0.6 白色边框；
             // 不透明时移除边框。
-            bool addButtonHasTransparentBackground = sharedColor.A < 255;
+            bool addButtonHasTransparentBackground = sharedColor.A <= 77; // 30% 及以下才显示边框
             SidebarAddBt.BorderThickness = addButtonHasTransparentBackground
                 ? new Thickness(0.6)
                 : new Thickness(0);
