@@ -1,6 +1,7 @@
 using BlockBox.Helpers;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using System;
@@ -42,6 +43,8 @@ namespace BlockBox.Views
 
             ShowButton.IsEnabled = !mainWindowVisible;
             HideButton.IsEnabled = mainWindowVisible;
+            ApplyButtonForeground(ShowButton, ShowButton.IsEnabled);
+            ApplyButtonForeground(HideButton, HideButton.IsEnabled);
 
             // 保留亚克力背景，但不让 WindowAcrylicHelper 把全局白色字体刷进来：
             // 菜单固定使用深色文字，清晰可读。
@@ -103,8 +106,45 @@ namespace BlockBox.Views
             }
         }
 
+        private static void ApplyButtonForeground(Button button, bool enabled)
+        {
+            var brush = new SolidColorBrush(enabled
+                ? Windows.UI.Color.FromArgb(0xFF, 0x1F, 0x1F, 0x1F)
+                : Windows.UI.Color.FromArgb(0xFF, 0x99, 0x99, 0x99));
+            button.Foreground = brush;
+            if (button.Content is DependencyObject root)
+                ApplyForegroundToTree(root, brush);
+        }
+
+        private static void ApplyForegroundToTree(DependencyObject parent, Brush brush)
+        {
+            if (parent is TextBlock text) text.Foreground = brush;
+            else if (parent is FontIcon icon) icon.Foreground = brush;
+
+            if (parent is Panel panel)
+            {
+                foreach (var child in panel.Children)
+                    if (child is DependencyObject childObject)
+                        ApplyForegroundToTree(childObject, brush);
+                return;
+            }
+
+            if (parent is ContentControl contentControl && contentControl.Content is DependencyObject content)
+            {
+                ApplyForegroundToTree(content, brush);
+                return;
+            }
+
+            int count = VisualTreeHelper.GetChildrenCount(parent);
+            for (int i = 0; i < count; i++)
+                ApplyForegroundToTree(VisualTreeHelper.GetChild(parent, i), brush);
+        }
+
         private void RootGrid_Loaded(object sender, RoutedEventArgs e)
         {
+            ApplyButtonForeground(ShowButton, ShowButton.IsEnabled);
+            ApplyButtonForeground(HideButton, HideButton.IsEnabled);
+
             // 按实际内容高度收缩窗口（Border 顶部对齐，实际高度就是内容高度）。
             double contentHeight = MenuBorder.ActualHeight
                                    + RootGrid.Padding.Top

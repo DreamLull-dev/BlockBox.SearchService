@@ -2997,6 +2997,10 @@ namespace BlockBox
         {
             _deferredShellClose = false;
             bool wasVisible = _trayIcon?.IsWindowShown ?? false;
+            // 隐藏状态恢复时先把 HWND 置为全透明再 Show，避免界面先以不透明帧出现、
+            // 随后被 FadeIn 重置到 0 造成“出现→瞬间消失→淡入”的闪烁。
+            if (!wasVisible)
+                WindowFadeController.Prepare(this);
             _trayIcon?.Show();
             if (!wasVisible)
                 WindowFadeController.FadeIn(this);
