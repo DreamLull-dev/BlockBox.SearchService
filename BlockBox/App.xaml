@@ -216,12 +216,11 @@
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="Button">
-                            <!-- RootGrid 的背景绑定到按钮的 Background 属性 -->
-                            <!-- C# 里改 SidebarAddBt.Background = xxx 就能改变基础色 -->
-                            <Grid x:Name="RootGrid"
-                                  Background="{TemplateBinding Background}"
-                                  CornerRadius="{TemplateBinding CornerRadius}">
-
+                            <Border x:Name="RootBorder"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="{TemplateBinding CornerRadius}">
                                 <VisualStateManager.VisualStateGroups>
                                     <VisualStateGroup x:Name="CommonStates">
                                         <!-- 普通：遮罩不显示 -->
@@ -248,28 +247,32 @@
                                         <!-- 禁用：整体变淡 -->
                                         <VisualState x:Name="Disabled">
                                             <VisualState.Setters>
-                                                <Setter Target="RootGrid.Opacity" Value="0.5"/>
+                                                <Setter Target="RootBorder.Opacity" Value="0.5"/>
                                             </VisualState.Setters>
                                         </VisualState>
                                     </VisualStateGroup>
                                 </VisualStateManager.VisualStateGroups>
 
-                                <!-- 黑色半透明遮罩层，用来实现加深效果 -->
-                                <Border x:Name="Overlay"
-                                        Background="White"
-                                        Opacity="0"
-                                        CornerRadius="{TemplateBinding CornerRadius}"
-                                        IsHitTestVisible="False"/>
+                                <Grid x:Name="RootGrid"
+                                      Background="Transparent"
+                                      CornerRadius="{TemplateBinding CornerRadius}">
+                                    <!-- 黑色半透明遮罩层，用来实现加深效果 -->
+                                    <Border x:Name="Overlay"
+                                            Background="White"
+                                            Opacity="0"
+                                            CornerRadius="{TemplateBinding CornerRadius}"
+                                            IsHitTestVisible="False"/>
 
-                                <!-- 按钮内容（图标 + 文字） -->
-                                <ContentPresenter x:Name="ContentPresenter"
-                                                  Content="{TemplateBinding Content}"
-                                                  ContentTemplate="{TemplateBinding ContentTemplate}"
-                                                  Padding="{TemplateBinding Padding}"
-                                                  HorizontalAlignment="Center"
-                                                  VerticalAlignment="Center"
-                                                  Foreground="{TemplateBinding Foreground}"/>
-                            </Grid>
+                                    <!-- 按钮内容（图标 + 文字） -->
+                                    <ContentPresenter x:Name="ContentPresenter"
+                                                      Content="{TemplateBinding Content}"
+                                                      ContentTemplate="{TemplateBinding ContentTemplate}"
+                                                      Padding="{TemplateBinding Padding}"
+                                                      HorizontalAlignment="Center"
+                                                      VerticalAlignment="Center"
+                                                      Foreground="{TemplateBinding Foreground}"/>
+                                </Grid>
+                            </Border>
                         </ControlTemplate>
                     </Setter.Value>
                 </Setter>
