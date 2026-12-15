@@ -6109,7 +6109,7 @@ namespace BlockBox
                 AddBtnText.Visibility = Visibility.Visible;
                 AddBtnText.Opacity = 1;
                 AddBtnIcon.FontSize = 14;
-                SidebarAddBt.Padding = new Thickness(12, 0);
+                SidebarAddBt.Padding = new Thickness(12, 0, 12, 0);
                 ToggleSidebarIcon.Glyph = "\uE76B";
             }
             else
@@ -6126,7 +6126,7 @@ namespace BlockBox
                 AddBtnText.Visibility = Visibility.Visible;
                 AddBtnText.Opacity = 0;
                 AddBtnIcon.FontSize = 11;
-                SidebarAddBt.Padding = new Thickness(0);
+                SidebarAddBt.Padding = new Thickness(0, 0, 0, 0);
                 ToggleSidebarIcon.Glyph = "\uE76C";
             }
             UpdateTitleBarLayout(_isSidebarExpanded ? SidebarExpandedWidth : SidebarCollapsedWidth);
