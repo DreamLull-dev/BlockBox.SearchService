@@ -1,8 +1,10 @@
+using BlockBox.Helpers;
 using BlockBox.Models;
 using Microsoft.Data.Sqlite;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Text.Json;
 
@@ -15,7 +17,7 @@ namespace BlockBox.Data
             PropertyNameCaseInsensitive = true
         };
 
-        public static bool MoveToRecycleBin(string id)
+        public static bool MoveToRecycleBin(string id, string? backupPathOverride = null)
         {
             using var conn = DatabaseContext.OpenConnection();
             using var transaction = conn.BeginTransaction();
@@ -28,6 +30,15 @@ namespace BlockBox.Data
                 if (shortcut == null)
                     return false;
                 modeStates = ReadModeStates(conn, transaction, id);
+            }
+
+            if (!string.IsNullOrWhiteSpace(backupPathOverride))
+            {
+                shortcut.BackupPath = backupPathOverride;
+                shortcut.IsBackedUp = true;
+                shortcut.SourceMd5 = "";
+                shortcut.SourceState = SourceState.Missing;
+                shortcut.LastVerifiedTime = DateTime.Now;
             }
 
             var payload = new RecyclePayload { Shortcut = shortcut, ModeStates = modeStates };
@@ -194,6 +205,29 @@ namespace BlockBox.Data
 
             if (destinationIsShared != shortcut.IsShared)
                 return false;
+
+            // 删除文件时移入“回收站（备份）”的文件：恢复记录前先放回原目标路径。
+            if (shortcut.IsBackedUp && !string.IsNullOrWhiteSpace(shortcut.BackupPath))
+            {
+                string backupAbs = BackupPathHelper.MakeAbsolute(shortcut.BackupPath);
+                if (File.Exists(backupAbs))
+                {
+                    if (!BlockBox.Services.BackupService.TryRestoreRecycleFile(shortcut.BackupPath, shortcut.TargetPath))
+                    {
+                        transaction.Rollback();
+                        return false;
+                    }
+                    if (!File.Exists(backupAbs))
+                    {
+                        shortcut.BackupPath = "";
+                        shortcut.IsBackedUp = false;
+                        shortcut.SourceMd5 = "";
+                        shortcut.SourceState = SourceState.Valid;
+                        shortcut.LastVerifiedTime = DateTime.Now;
+                    }
+                }
+            }
+
             shortcut.CategoryId = categoryId;
             shortcut.BelongingMode = destinationMode;
             InsertShortcut(conn, transaction, shortcut, payload.ModeStates);
@@ -233,6 +267,45 @@ namespace BlockBox.Data
             }
             transaction.Commit();
             return backupPath;
+        }
+
+        public static List<string> PurgeExpired(TimeSpan maxAge)
+        {
+            var backupPaths = new List<string>();
+            var expiredIds = new List<string>();
+            DateTime cutoff = DateTime.UtcNow - maxAge;
+
+            using var conn = DatabaseContext.OpenConnection();
+            using var transaction = conn.BeginTransaction();
+            using (var read = conn.CreateCommand())
+            {
+                read.Transaction = transaction;
+                read.CommandText = "SELECT Id,Payload,DeletedAt FROM RecycleBin";
+                using var reader = read.ExecuteReader();
+                while (reader.Read())
+                {
+                    if (!DateTime.TryParse(reader.GetString(2), CultureInfo.InvariantCulture,
+                            DateTimeStyles.RoundtripKind, out var deletedAt))
+                        continue;
+                    if (deletedAt > cutoff) continue;
+
+                    expiredIds.Add(reader.GetString(0));
+                    if (JsonSerializer.Deserialize<RecyclePayload>(reader.GetString(1), JsonOptions)
+                            ?.Shortcut.BackupPath is { Length: > 0 } backupPath)
+                        backupPaths.Add(backupPath);
+                }
+            }
+
+            foreach (string id in expiredIds)
+            {
+                using var delete = conn.CreateCommand();
+                delete.Transaction = transaction;
+                delete.CommandText = "DELETE FROM RecycleBin WHERE Id=@id";
+                delete.Parameters.AddWithValue("@id", id);
+                delete.ExecuteNonQuery();
+            }
+            transaction.Commit();
+            return backupPaths;
         }
 
         public static List<string> Empty()

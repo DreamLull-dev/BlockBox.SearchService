@@ -36,9 +36,12 @@ namespace BlockBox.Views
         private int _screenY;
         private double _scale = 1.0;
 
-        public TrayMenuWindow(int screenX, int screenY)
+        public TrayMenuWindow(int screenX, int screenY, bool mainWindowVisible)
         {
             InitializeComponent();
+
+            ShowButton.IsEnabled = !mainWindowVisible;
+            HideButton.IsEnabled = mainWindowVisible;
 
             // 保留亚克力背景，但不让 WindowAcrylicHelper 把全局白色字体刷进来：
             // 菜单固定使用深色文字，清晰可读。
@@ -110,7 +113,7 @@ namespace BlockBox.Views
             MoveMenu((int)(WidthDip * _scale), height);
 
             WindowFadeController.FadeAndScaleIn(this, RootGrid);
-            ShowButton.Focus(FocusState.Programmatic);
+            (ShowButton.IsEnabled ? ShowButton : HideButton).Focus(FocusState.Programmatic);
         }
 
         private void MoveMenu(int width, int height)

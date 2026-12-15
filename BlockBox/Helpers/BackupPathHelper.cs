@@ -12,6 +12,10 @@ namespace BlockBox.Helpers
             return Path.Combine(baseDir, "content");
         }
 
+        /// <summary>应用内“回收站（备份）”的根目录：删除文件时移动到这里，7 天后清理。</summary>
+        public static string GetRecycleFolder()
+            => Path.Combine(AppDataPaths.Root, "recycle");
+
         public static string GetModeFolder(AppMode mode)
             => Path.Combine(GetContentRoot(), mode.ToString().ToLowerInvariant());
 

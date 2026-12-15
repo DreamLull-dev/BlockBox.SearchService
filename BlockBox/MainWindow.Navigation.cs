@@ -145,6 +145,8 @@ namespace BlockBox
                     desiredTabs.Add(t);
             }
 
+            ApplySavedTabOrder(desiredTabs);
+
             // Remove only entries that are no longer visible.
             for (int i = TabItems.Count - 1; i >= 0; i--)
             {
@@ -182,6 +184,40 @@ namespace BlockBox
                 if (currentIndex != targetIndex)
                     TabItems.Move(currentIndex, targetIndex);
             }
+        }
+
+        private static string GetTabOrderKey(MyTabItem tab) => tab.BuiltinKind switch
+        {
+            BuiltinTabKind.Favorites => "favorites",
+            BuiltinTabKind.Recent => "recent",
+            _ => tab.Id
+        };
+
+        private void ApplySavedTabOrder(List<MyTabItem> desiredTabs)
+        {
+            string raw = _ini.ReadValue("Tabs", $"Order_{_currentMode}", string.Empty);
+            if (string.IsNullOrWhiteSpace(raw)) return;
+
+            var available = desiredTabs.ToDictionary(GetTabOrderKey, tab => tab, StringComparer.OrdinalIgnoreCase);
+            var ordered = new List<MyTabItem>(desiredTabs.Count);
+            foreach (string key in raw.Split('|', StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (available.Remove(key.Trim(), out var tab))
+                    ordered.Add(tab);
+            }
+            foreach (var tab in desiredTabs)
+            {
+                if (!ordered.Contains(tab))
+                    ordered.Add(tab);
+            }
+            desiredTabs.Clear();
+            desiredTabs.AddRange(ordered);
+        }
+
+        private void SaveTabOrder()
+        {
+            _ini.WriteValue("Tabs", $"Order_{_currentMode}",
+                string.Join("|", TabItems.Select(GetTabOrderKey)));
         }
 
         private static bool IsSameTabIdentity(MyTabItem left, MyTabItem right)
@@ -612,7 +648,6 @@ namespace BlockBox
             if (_tabDragPointer != null || _isTabDragging || _isTabDropAnimating || IsEditPanelOpen
                 || sender is not TabViewItem container
                 || container.DataContext is not MyTabItem item
-                || item.BuiltinKind != BuiltinTabKind.None
                 || !e.GetCurrentPoint(container).Properties.IsLeftButtonPressed)
                 return;
 
@@ -953,6 +988,7 @@ namespace BlockBox
                     TabItems.Where(tab => tab.BuiltinKind == BuiltinTabKind.None)
                         .Select(tab => tab.Id)
                         .ToList());
+                SaveTabOrder();
             }
         }
 

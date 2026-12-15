@@ -204,7 +204,10 @@
                                                                      Width="346.67"
                                                                      ColorChanged="ColorPicker_ColorChanged"
                                                                      IsMoreButtonVisible="False"
-                                                                     IsColorPreviewVisible="True" />
+                                                                     IsColorPreviewVisible="True"
+                                                                     IsAlphaEnabled="True"
+                                                                     IsAlphaSliderVisible="True"
+                                                                     IsAlphaTextInputVisible="True" />
                                                     </Viewbox>
                                                     <Button Content="{x:Bind helpers:LanguageService.Translate('完成'), Mode=OneWay}"
                                                             Tag="PrimaryColorFlyout"
@@ -255,7 +258,10 @@
                                                                      Width="346.67"
                                                                      ColorChanged="ColorPicker_ColorChanged"
                                                                      IsMoreButtonVisible="False"
-                                                                     IsColorPreviewVisible="True" />
+                                                                     IsColorPreviewVisible="True"
+                                                                     IsAlphaEnabled="True"
+                                                                     IsAlphaSliderVisible="True"
+                                                                     IsAlphaTextInputVisible="True" />
                                                     </Viewbox>
                                                     <Button Content="{x:Bind helpers:LanguageService.Translate('完成'), Mode=OneWay}"
                                                             Tag="MainContentColorFlyout"
@@ -306,7 +312,10 @@
                                                                      Width="346.67"
                                                                      ColorChanged="ColorPicker_ColorChanged"
                                                                      IsMoreButtonVisible="False"
-                                                                     IsColorPreviewVisible="True" />
+                                                                     IsColorPreviewVisible="True"
+                                                                     IsAlphaEnabled="True"
+                                                                     IsAlphaSliderVisible="True"
+                                                                     IsAlphaTextInputVisible="True" />
                                                     </Viewbox>
                                                     <Button Content="{x:Bind helpers:LanguageService.Translate('完成'), Mode=OneWay}"
                                                             Tag="SidebarBackgroundColorFlyout"
@@ -489,7 +498,10 @@
                                                                      Width="346.67"
                                                                      ColorChanged="ColorPicker_ColorChanged"
                                                                      IsMoreButtonVisible="False"
-                                                                     IsColorPreviewVisible="True" />
+                                                                     IsColorPreviewVisible="True"
+                                                                     IsAlphaEnabled="True"
+                                                                     IsAlphaSliderVisible="True"
+                                                                     IsAlphaTextInputVisible="True" />
                                                     </Viewbox>
                                                     <Button Content="{x:Bind helpers:LanguageService.Translate('完成'), Mode=OneWay}"
                                                             Tag="OverlayColorFlyout"

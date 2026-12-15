@@ -21,6 +21,28 @@ namespace BlockBox
     {
         public static Window MainWindow { get; private set; } = null!;
         private static Mutex? _singleInstanceMutex;
+        private static bool _recycleCleanupLoopStarted;
+
+        private static void StartRecycleBinCleanupLoop()
+        {
+            if (_recycleCleanupLoopStarted) return;
+            _recycleCleanupLoopStarted = true;
+            _ = Task.Run(async () =>
+            {
+                while (true)
+                {
+                    await Task.Delay(TimeSpan.FromHours(1));
+                    try
+                    {
+                        BlockBox.Services.BackupService.CleanupExpiredRecycleBin();
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"[回收站] 定时清理失败: {ex.Message}");
+                    }
+                }
+            });
+        }
 
         public App()
         {
@@ -195,6 +217,9 @@ namespace BlockBox
                 {
                     BlockBox.Services.BackupService.CleanExpiredDeletedFolders();
                     BlockBox.Services.BackupService.CleanExpiredExternalDragStagingDirectories();
+                    BlockBox.Services.BackupService.CleanupExpiredRecycleBin();
+                    BlockBox.Services.BackupService.CleanupLegacyBackups();
+                    StartRecycleBinCleanupLoop();
                     StartupLog.Step("后台备份清理完成");
                 }
                 catch (Exception ex)

@@ -140,13 +140,13 @@ namespace BlockBox.Views
             8,
             32);
         public string PrimaryColorHex
-    => $"#{PrimaryColorPicker.Color.R:X2}{PrimaryColorPicker.Color.G:X2}{PrimaryColorPicker.Color.B:X2}";
+    => $"#{PrimaryColorPicker.Color.A:X2}{PrimaryColorPicker.Color.R:X2}{PrimaryColorPicker.Color.G:X2}{PrimaryColorPicker.Color.B:X2}";
 
         public string MainContentColorHex
-            => $"#{MainContentColorPicker.Color.R:X2}{MainContentColorPicker.Color.G:X2}{MainContentColorPicker.Color.B:X2}";
+            => $"#{MainContentColorPicker.Color.A:X2}{MainContentColorPicker.Color.R:X2}{MainContentColorPicker.Color.G:X2}{MainContentColorPicker.Color.B:X2}";
 
         public string SidebarBackgroundColorHex
-            => $"#{SidebarBackgroundColorPicker.Color.R:X2}{SidebarBackgroundColorPicker.Color.G:X2}{SidebarBackgroundColorPicker.Color.B:X2}";
+            => $"#{SidebarBackgroundColorPicker.Color.A:X2}{SidebarBackgroundColorPicker.Color.R:X2}{SidebarBackgroundColorPicker.Color.G:X2}{SidebarBackgroundColorPicker.Color.B:X2}";
 
         public string FontColorHex
             => _fontColorAuto
@@ -159,7 +159,7 @@ namespace BlockBox.Views
                 : $"#{ShortcutGridFontColorPicker.Color.R:X2}{ShortcutGridFontColorPicker.Color.G:X2}{ShortcutGridFontColorPicker.Color.B:X2}";
 
         public string OverlayColorHex
-            => $"#{OverlayColorPicker.Color.R:X2}{OverlayColorPicker.Color.G:X2}{OverlayColorPicker.Color.B:X2}";
+            => $"#{OverlayColorPicker.Color.A:X2}{OverlayColorPicker.Color.R:X2}{OverlayColorPicker.Color.G:X2}{OverlayColorPicker.Color.B:X2}";
         public SolidColorBrush PrimaryButtonBackground { get; private set; } = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 199, 209, 229));
         public SolidColorBrush PrimaryColorBrush { get; private set; } = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 199, 209, 229));
         public SolidColorBrush MainContentColorBrush { get; private set; } = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 255, 255, 255));

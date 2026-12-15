@@ -101,6 +101,8 @@ namespace BlockBox.Helpers
             _added = true;
         }
 
+        public bool IsWindowShown => !_disposed && IsWindowVisible(_hwnd);
+
         public void Hide()
         {
             if (!_disposed)

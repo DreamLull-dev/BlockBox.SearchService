@@ -2996,7 +2996,17 @@ namespace BlockBox
         private void RestoreMainWindow()
         {
             _deferredShellClose = false;
+            bool wasVisible = _trayIcon?.IsWindowShown ?? false;
             _trayIcon?.Show();
+            if (!wasVisible)
+                WindowFadeController.FadeIn(this);
+        }
+
+        private async Task HideMainWindowAsync()
+        {
+            if (_trayIcon == null || !_trayIcon.IsWindowShown) return;
+            await WindowFadeController.FadeOutAsync(this);
+            _trayIcon.Hide();
         }
 
         private void TrayIcon_GlobalSearchRequested(object? sender, EventArgs e)
@@ -3019,7 +3029,8 @@ namespace BlockBox
             _trayMenuOpen = true;
             try
             {
-                var menu = new TrayMenuWindow(e.ScreenX, e.ScreenY);
+                bool mainWindowVisible = _trayIcon?.IsWindowShown ?? false;
+                var menu = new TrayMenuWindow(e.ScreenX, e.ScreenY, mainWindowVisible);
                 menu.Activate();
                 var action = await menu.Result;
 
@@ -3036,7 +3047,7 @@ namespace BlockBox
                         await OpenSettingsAsync();
                         break;
                     case TrayMenuAction.Hide:
-                        _trayIcon?.Hide();
+                        await HideMainWindowAsync();
                         break;
                     case TrayMenuAction.Exit:
                         ExitApplicationCompletely();
@@ -4544,7 +4555,7 @@ namespace BlockBox
                 if (result != 1) return;
             }
 
-            RecycleBinRepository.MoveByCategory(cat.Id);
+            await MoveCategoryShortcutsToRecycleBinAsync(affected);
             BlockBox.Data.CategoryRepository.Delete(cat.Id);
             RetireCategoryBackups(cat, affected);
             LoadCategoriesFromDb();
@@ -7972,12 +7983,16 @@ namespace BlockBox
                         string catName = ShortcutRepository.GetCategoryName(shortcuts[0].CategoryId);
                         description += "\n\n" + LanguageService.TranslateFormat("⚠️「{category}」是共享分类，移除后在所有模式中都将不再显示。", ("{category}", LanguageService.Translate(catName)));
                     }
+                    if (isCategoryView && shortcuts.Any(item => item.IsFile))
+                    {
+                        description += "\n\n" + LanguageService.Translate("文件会移动到回收站（备份），7 天后自动清理。");
+                    }
 
                     int result = await ShowConfirmationWindowAsync(
                         "删除",
                         description,
                         deletesRecords ? "删除记录" : "移除",
-                        secondaryText: deletesRecords ? "删除记录和备份" : null);
+                        secondaryText: deletesRecords && shortcuts.All(item => !item.IsFile) ? "删除记录和备份" : null);
                     if (result == 0) return;
                     deleteBackups = deletesRecords && result == 2;
                 }
@@ -7993,6 +8008,17 @@ namespace BlockBox
 
             foreach (var shortcut in shortcuts)
             {
+                string? recycleBackup = null;
+                if (!allApplications && isCategoryView && shortcut.IsFile)
+                {
+                    if (!TryPrepareRecycleBackup(shortcut, out recycleBackup, out string recycleError))
+                    {
+                        await ShowMessageAsync(LanguageService.TranslateFormat(
+                            "无法将文件移入回收站（备份）：{error}", ("{error}", recycleError)));
+                        continue;
+                    }
+                }
+
                 if (allApplications)
                 {
                     if (deleteScope >= 2)
@@ -8013,7 +8039,8 @@ namespace BlockBox
                 }
                 else
                 {
-                    DeleteShortcutFromCurrentView(shortcut, isAllAppsView, deleteAllCategories: false);
+                    DeleteShortcutFromCurrentView(shortcut, isAllAppsView, deleteAllCategories: false,
+                        recycleBackupPath: recycleBackup);
                 }
 
                 if (excludePrograms)
@@ -8022,7 +8049,7 @@ namespace BlockBox
                     if (path != null && File.Exists(path))
                         ExcludedProgramRepository.Add(shortcut, path);
                 }
-                if (deleteBackups)
+                if (recycleBackup != null || deleteBackups)
                     DeleteBackupIfUnreferenced(shortcut.BackupPath);
                 CurrentShortcuts.Remove(shortcut);
             }
@@ -8068,14 +8095,14 @@ namespace BlockBox
         }
 
         private void DeleteShortcutFromCurrentView(ShortcutItem shortcut, bool isAllAppsView = false,
-            bool deleteAllCategories = false)
+            bool deleteAllCategories = false, string? recycleBackupPath = null)
         {
             if (_currentView == ViewKind.Category)
             {
                 if (isAllAppsView && deleteAllCategories)
                     RecycleBinRepository.MoveByTargetPath(shortcut.TargetPath);
                 else
-                    RecycleBinRepository.MoveToRecycleBin(shortcut.Id);   // 默认只删当前分类这一条
+                    RecycleBinRepository.MoveToRecycleBin(shortcut.Id, recycleBackupPath);   // 默认只删当前分类这一条
                 return;
             }
 
@@ -8377,32 +8404,7 @@ namespace BlockBox
             {
                 bool isApp = BlockBox.Helpers.ContentKindHelper.IsApplication(filePath);
 
-                BlockBox.Services.BackupResult backup;
-                if (isApp)
-                {
-                    // ⭐ 应用程序 / 快捷方式：不备份
-                    backup = new BlockBox.Services.BackupResult
-                    {
-                        Success = true,
-                        IsBackedUp = false,
-                        Md5 = "",
-                        BackupAbsolutePath = "",
-                        BackupRelativePath = ""
-                    };
-                }
-                else
-                {
-                    // ⭐ 普通文件：备份
-                    backup = await BlockBox.Services.BackupService.BackupAsync(
-                        filePath, _currentMode, cat.Id);
-
-                    if (!backup.Success)
-                    {
-                        System.Diagnostics.Debug.WriteLine($"[添加] 备份失败: {backup.Error}");
-                        return false;
-                    }
-                }
-
+                // 新机制：添加文件不再创建备份副本；删除文件时才移动到“回收站（备份）”。
                 var shortcutInfo = BlockBox.Services.InstalledProgramScanner.ResolveShortcutInfo(filePath);
                 var item = new ShortcutItem
                 {
@@ -8416,11 +8418,11 @@ namespace BlockBox
                     IsFile = !isApp,                             // ⭐ 应用 → false，文件 → true
                     SortOrder = BlockBox.Data.ShortcutRepository.GetNextSortOrder(cat.Id, cat.IsShared),
 
-                    BackupPath = backup.BackupRelativePath,
-                    SourceMd5 = backup.Md5,
+                    BackupPath = "",
+                    SourceMd5 = "",
                     SourceState = isApp ? SourceState.Unknown : SourceState.Valid,
                     LastVerifiedTime = isApp ? (DateTime?)null : DateTime.Now,
-                    IsBackedUp = backup.IsBackedUp,
+                    IsBackedUp = false,
                     CreatedTime = DateTime.Now,   // ⭐ 新增
                 };
 
@@ -8892,7 +8894,11 @@ namespace BlockBox
                     Text = "打开",
                     Icon = new FontIcon { Glyph = "\uE8E5" }
                 };
-                openItem.Click += async (a, b) => await LaunchShortcutAsync(s);
+                openItem.Click += async (a, b) =>
+                {
+                    if (await EnsureShortcutTargetsExistAsync(new List<ShortcutItem> { s }))
+                        await LaunchShortcutAsync(s);
+                };
                 flyout.Items.Add(openItem);
 
                 if (string.IsNullOrWhiteSpace(s.TargetPath)
@@ -8903,7 +8909,11 @@ namespace BlockBox
                         Text = "以管理员身份运行",
                         Icon = new FontIcon { Glyph = "\uE7EF" }
                     };
-                    adminItem.Click += async (a, b) => await LaunchShortcutAsAdministratorAsync(s);
+                    adminItem.Click += async (a, b) =>
+                    {
+                        if (await EnsureShortcutTargetsExistAsync(new List<ShortcutItem> { s }))
+                            await LaunchShortcutAsAdministratorAsync(s);
+                    };
                     flyout.Items.Add(adminItem);
                 }
 
@@ -8915,7 +8925,11 @@ namespace BlockBox
                         : LanguageService.Translate("复制"),
                     Icon = new FontIcon { Glyph = "\uE8C8" }
                 };
-                copyItem.Click += (a, b) => CopyOrCutShortcuts(targets, isCut: false);
+                copyItem.Click += async (a, b) =>
+                {
+                    if (await EnsureShortcutTargetsExistAsync(targets))
+                        CopyOrCutShortcuts(targets, isCut: false);
+                };
                 flyout.Items.Add(copyItem);
 
                 // ---- 剪切（多选：剪切全部）----
@@ -8926,7 +8940,11 @@ namespace BlockBox
                         : LanguageService.Translate("剪切"),
                     Icon = new FontIcon { Glyph = "\uE8C6" }
                 };
-                cutItem.Click += (a, b) => CopyOrCutShortcuts(targets, isCut: true);
+                cutItem.Click += async (a, b) =>
+                {
+                    if (await EnsureShortcutTargetsExistAsync(targets))
+                        CopyOrCutShortcuts(targets, isCut: true);
+                };
                 flyout.Items.Add(cutItem);
 
 
@@ -8940,8 +8958,9 @@ namespace BlockBox
                     Text = isFav ? "取消收藏" : "加入收藏",
                     Icon = new FontIcon { Glyph = isFav ? "\uE735" : "\uE734" }
                 };
-                favItem.Click += (a, b) =>
+                favItem.Click += async (a, b) =>
                 {
+                    if (!await EnsureShortcutTargetsExistAsync(new List<ShortcutItem> { s })) return;
                     s.IsFavorite = !isFav;
                     BlockBox.Data.ShortcutRepository.SetFavorite(s.Id, _currentMode, s.IsFavorite);
                     if (_currentTabItem?.BuiltinKind == BuiltinTabKind.Favorites && !s.IsFavorite)
@@ -8959,8 +8978,9 @@ namespace BlockBox
                         Text = "从最近访问中移除",
                         Icon = new FontIcon { Glyph = "\uE74D" }
                     };
-                    removeRecent.Click += (a, b) =>
+                    removeRecent.Click += async (a, b) =>
                     {
+                        if (!await EnsureShortcutTargetsExistAsync(new List<ShortcutItem> { s })) return;
                         BlockBox.Data.ShortcutRepository.ClearRecent(s.Id, _currentMode);
                         CurrentShortcuts.Remove(s);
                         UpdateEmptyHint();
@@ -8995,7 +9015,11 @@ namespace BlockBox
                             item.Icon = new FontIcon { Glyph = "\uE73E" };
 
                         var capturedTab = tab;
-                        item.Click += async (a, b) => await PinToTabAsync(s, capturedTab);
+                        item.Click += async (a, b) =>
+                        {
+                            if (await EnsureShortcutTargetsExistAsync(new List<ShortcutItem> { s }))
+                                await PinToTabAsync(s, capturedTab);
+                        };
                         tabSub.Items.Add(item);
                     }
                     flyout.Items.Add(tabSub);
@@ -9012,7 +9036,11 @@ namespace BlockBox
                         Text = "从当前标签中移除",
                         Icon = new FontIcon { Glyph = "\uE711" }
                     };
-                    removeTabItem.Click += (a, b) => RemoveFromCurrentTab(s);
+                    removeTabItem.Click += async (a, b) =>
+                    {
+                        if (await EnsureShortcutTargetsExistAsync(new List<ShortcutItem> { s }))
+                            RemoveFromCurrentTab(s);
+                    };
                     flyout.Items.Add(removeTabItem);
                 }
 
@@ -9057,7 +9085,11 @@ namespace BlockBox
                         var cat = destination.Category;
                         var item = new MenuFlyoutItem { Text = destination.Text };
                         var capturedCat = cat;
-                        item.Click += async (a, b) => await AddToCategoryAsync(s, capturedCat);
+                        item.Click += async (a, b) =>
+                        {
+                            if (await EnsureShortcutTargetsExistAsync(new List<ShortcutItem> { s }))
+                                await AddToCategoryAsync(s, capturedCat);
+                        };
                         catSub.Items.Add(item);
                     }
 
@@ -9082,7 +9114,11 @@ namespace BlockBox
 
                         var item = new MenuFlyoutItem { Text = cat.DisplayName };
                         var capturedCat = cat;
-                        item.Click += async (a, b) => await MoveToCategoryAsync(targets, capturedCat);
+                        item.Click += async (a, b) =>
+                        {
+                            if (await EnsureShortcutTargetsExistAsync(targets))
+                                await MoveToCategoryAsync(targets, capturedCat);
+                        };
                         moveSub.Items.Add(item);
                     }
 
@@ -9102,7 +9138,11 @@ namespace BlockBox
                     Text = string.IsNullOrEmpty(catName) ? "（已删除）" : catName,
                     IsEnabled = !string.IsNullOrEmpty(catName)
                 };
-                jumpItem.Click += (a, b) => JumpToCategory(s.CategoryId);
+                jumpItem.Click += async (a, b) =>
+                {
+                    if (await EnsureShortcutTargetsExistAsync(new List<ShortcutItem> { s }))
+                        JumpToCategory(s.CategoryId);
+                };
                 locateSub.Items.Add(jumpItem);
                 flyout.Items.Add(locateSub);
 
@@ -9114,7 +9154,11 @@ namespace BlockBox
                     Text = "在资源管理器中显示",
                     Icon = new FontIcon { Glyph = "\uE838" }
                 };
-                revealItem.Click += (a, b) => RevealInExplorer(s);
+                revealItem.Click += async (a, b) =>
+                {
+                    if (await EnsureShortcutTargetsExistAsync(new List<ShortcutItem> { s }))
+                        RevealInExplorer(s);
+                };
                 flyout.Items.Add(revealItem);
 
                 // ---- 重命名 ----
@@ -9123,7 +9167,11 @@ namespace BlockBox
                     Text = "重命名",
                     Icon = new FontIcon { Glyph = "\uE8AC" }
                 };
-                renameItem.Click += async (a, b) => await RenameShortcutAsync(s);
+                renameItem.Click += async (a, b) =>
+                {
+                    if (await EnsureShortcutTargetsExistAsync(new List<ShortcutItem> { s }))
+                        await RenameShortcutAsync(s);
+                };
                 flyout.Items.Add(renameItem);
 
                 var propertiesItem = new MenuFlyoutItem
@@ -9131,7 +9179,11 @@ namespace BlockBox
                     Text = "属性",
                     Icon = new FontIcon { Glyph = "\uE946" }
                 };
-                propertiesItem.Click += (a, b) => ShowShortcutProperties(s);
+                propertiesItem.Click += async (a, b) =>
+                {
+                    if (await EnsureShortcutTargetsExistAsync(new List<ShortcutItem> { s }))
+                        ShowShortcutProperties(s);
+                };
                 flyout.Items.Add(propertiesItem);
 
                 flyout.Items.Add(new MenuFlyoutSeparator());
@@ -9340,14 +9392,14 @@ namespace BlockBox
                     LanguageService.TranslateFormat("确定清空「{name}」下的 {count} 项吗？",
                         ("{name}", cat?.DisplayName ?? targetName), ("{count}", CurrentShortcuts.Count)) +
                     (cat?.IsShared == true ? "\n\n" + LanguageService.Translate("⚠️ 该分类是所有模式共享的，清空后这些项目会从所有模式中移除。") : "") + "\n\n" +
-                    LanguageService.Translate("• 记录会被删除\n• 备份文件保留 7 天后自动清理"),
+                    LanguageService.Translate("• 记录会移入回收站（备份）\n• 7 天后自动清理回收站文件"),
                     "清空");
                 if (result != 1) return;
             }
             
             if (cat != null)
             {
-                RecycleBinRepository.MoveByCategory(cat.Id);
+                await MoveCategoryShortcutsToRecycleBinAsync(CurrentShortcuts.ToList());
 
                 // 备份文件夹改名标记删除
                 RetireCategoryBackups(cat, CurrentShortcuts.ToList());

@@ -183,6 +183,33 @@ namespace BlockBox.Data
             return cmd.ExecuteNonQuery() == 1;
         }
 
+        public static bool HasOtherTargetReference(string targetPath, string excludeId)
+        {
+            if (string.IsNullOrWhiteSpace(targetPath)) return false;
+            using var conn = DatabaseContext.OpenConnection();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = @"SELECT EXISTS(
+                SELECT 1 FROM Shortcuts WHERE TargetPath=@p COLLATE NOCASE AND Id<>@id
+                UNION ALL
+                SELECT 1 FROM SharedShortcuts WHERE TargetPath=@p COLLATE NOCASE AND Id<>@id)";
+            cmd.Parameters.AddWithValue("@p", targetPath);
+            cmd.Parameters.AddWithValue("@id", excludeId);
+            return Convert.ToInt32(cmd.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) != 0;
+        }
+
+        public static void ClearBackupInfo(string id)
+        {
+            using var conn = DatabaseContext.OpenConnection();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "UPDATE Shortcuts SET BackupPath='', SourceMd5='', IsBackedUp=0 WHERE Id=@id";
+            cmd.Parameters.AddWithValue("@id", id);
+            cmd.ExecuteNonQuery();
+            using var shared = conn.CreateCommand();
+            shared.CommandText = "UPDATE SharedShortcuts SET BackupPath='', SourceMd5='', IsBackedUp=0 WHERE Id=@id";
+            shared.Parameters.AddWithValue("@id", id);
+            shared.ExecuteNonQuery();
+        }
+
         public static bool UpdateTargetPath(string id, string targetPath, bool isShared)
         {
             if (isShared)

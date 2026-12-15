@@ -1,6 +1,7 @@
-﻿using BlockBox.Helpers;
+using BlockBox.Helpers;
 using BlockBox.Models;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 
@@ -112,6 +113,148 @@ namespace BlockBox.Services
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"[外部拖拽] 清理暂存目录失败: {ex.Message}");
+            }
+        }
+
+        /// <summary>删除记录/分类时，把文件移动到回收站（备份）目录；返回相对路径。</summary>
+        public static bool TryMoveFileToRecycle(string sourceFilePath, string shortcutId,
+            out string relativeBackupPath, out string error)
+        {
+            relativeBackupPath = "";
+            error = "";
+            if (string.IsNullOrWhiteSpace(sourceFilePath) || !File.Exists(sourceFilePath))
+                return true;
+
+            try
+            {
+                string folder = Path.Combine(BackupPathHelper.GetRecycleFolder(), shortcutId);
+                Directory.CreateDirectory(folder);
+                string fileName = Path.GetFileName(sourceFilePath);
+                if (string.IsNullOrWhiteSpace(fileName)) fileName = "file";
+                string targetPath = Path.Combine(folder, fileName);
+                if (File.Exists(targetPath))
+                {
+                    targetPath = Path.Combine(folder,
+                        $"{Path.GetFileNameWithoutExtension(fileName)}_{DateTime.Now:yyyyMMdd_HHmmssfff}{Path.GetExtension(fileName)}");
+                }
+
+                try
+                {
+                    File.Move(sourceFilePath, targetPath);
+                }
+                catch (IOException)
+                {
+                    // 跨卷移动：先复制再删除源文件。
+                    File.Copy(sourceFilePath, targetPath, overwrite: false);
+                    File.Delete(sourceFilePath);
+                }
+
+                relativeBackupPath = BackupPathHelper.MakeRelative(targetPath);
+                System.Diagnostics.Debug.WriteLine($"[回收站] 文件已移动: {sourceFilePath} → {targetPath}");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                System.Diagnostics.Debug.WriteLine($"[回收站] 移动文件失败: {ex.Message}");
+                return false;
+            }
+        }
+
+        public static bool IsRecycleBackupPath(string? backupPath)
+        {
+            if (string.IsNullOrWhiteSpace(backupPath)) return false;
+            try
+            {
+                string root = Path.GetFullPath(BackupPathHelper.GetRecycleFolder())
+                    .TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                string full = Path.GetFullPath(BackupPathHelper.MakeAbsolute(backupPath));
+                return full.StartsWith(root, StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>从回收站恢复：把移动走的文件放回原目标路径，避免覆盖已存在的目标。</summary>
+        public static bool TryRestoreRecycleFile(string? backupPath, string targetPath)
+        {
+            if (string.IsNullOrWhiteSpace(backupPath)) return true;
+            string backupAbs = BackupPathHelper.MakeAbsolute(backupPath);
+            if (!File.Exists(backupAbs)) return true;
+            if (string.IsNullOrWhiteSpace(targetPath)) return false;
+
+            try
+            {
+                if (File.Exists(targetPath))
+                {
+                    if (IsRecycleBackupPath(backupPath))
+                        try { File.Delete(backupAbs); } catch { }
+                    return true;
+                }
+
+                string? directory = Path.GetDirectoryName(targetPath);
+                if (!string.IsNullOrWhiteSpace(directory))
+                    Directory.CreateDirectory(directory);
+
+                try
+                {
+                    File.Move(backupAbs, targetPath);
+                }
+                catch (IOException)
+                {
+                    File.Copy(backupAbs, targetPath, overwrite: false);
+                    File.Delete(backupAbs);
+                }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[回收站] 恢复文件失败: {ex.Message}");
+                return false;
+            }
+        }
+
+        public static void DeleteBackupIfUnreferenced(string? backupPath)
+        {
+            if (string.IsNullOrWhiteSpace(backupPath)
+                || BlockBox.Data.ShortcutRepository.HasBackupReference(backupPath))
+                return;
+
+            string path = BackupPathHelper.MakeAbsolute(backupPath);
+            try { if (File.Exists(path)) File.Delete(path); } catch { }
+        }
+
+        public static void CleanupExpiredRecycleBin()
+        {
+            foreach (string expiredBackup in BlockBox.Data.RecycleBinRepository.PurgeExpired(TimeSpan.FromDays(7)))
+                DeleteBackupIfUnreferenced(expiredBackup);
+        }
+
+        /// <summary>旧机制在“添加文件”时创建的备份副本：源文件还在就删除，释放用户空间。</summary>
+        public static void CleanupLegacyBackups()
+        {
+            try
+            {
+                var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var shortcut in BlockBox.Data.ShortcutRepository.GetAll())
+                {
+                    if (!shortcut.IsBackedUp || string.IsNullOrWhiteSpace(shortcut.BackupPath)) continue;
+                    if (string.IsNullOrWhiteSpace(shortcut.TargetPath)
+                        || (!File.Exists(shortcut.TargetPath) && !Directory.Exists(shortcut.TargetPath)))
+                        continue;
+                    if (IsRecycleBackupPath(shortcut.BackupPath)) continue;
+
+                    paths.Add(shortcut.BackupPath);
+                    BlockBox.Data.ShortcutRepository.ClearBackupInfo(shortcut.Id);
+                }
+                foreach (string path in paths)
+                    DeleteBackupIfUnreferenced(path);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[备份] 清理旧备份失败: {ex.Message}");
             }
         }
 
