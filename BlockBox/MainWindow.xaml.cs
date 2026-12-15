@@ -4555,7 +4555,8 @@ namespace BlockBox
                 if (result != 1) return;
             }
 
-            await MoveCategoryShortcutsToRecycleBinAsync(affected);
+            if (!await MoveCategoryShortcutsToRecycleBinAsync(affected))
+                return;
             BlockBox.Data.CategoryRepository.Delete(cat.Id);
             RetireCategoryBackups(cat, affected);
             LoadCategoriesFromDb();
@@ -9399,7 +9400,8 @@ namespace BlockBox
             
             if (cat != null)
             {
-                await MoveCategoryShortcutsToRecycleBinAsync(CurrentShortcuts.ToList());
+                if (!await MoveCategoryShortcutsToRecycleBinAsync(CurrentShortcuts.ToList()))
+                    return;
 
                 // 备份文件夹改名标记删除
                 RetireCategoryBackups(cat, CurrentShortcuts.ToList());

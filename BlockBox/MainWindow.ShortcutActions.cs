@@ -32,7 +32,7 @@ namespace BlockBox
             return true;
         }
 
-        private async Task MoveCategoryShortcutsToRecycleBinAsync(IReadOnlyList<ShortcutItem> shortcuts)
+        private async Task<bool> MoveCategoryShortcutsToRecycleBinAsync(IReadOnlyList<ShortcutItem> shortcuts)
         {
             foreach (var shortcut in shortcuts.DistinctBy(item => item.Id))
             {
@@ -42,10 +42,11 @@ namespace BlockBox
                 {
                     await ShowMessageAsync(LanguageService.TranslateFormat(
                         "无法将文件移入回收站（备份）：{error}", ("{error}", error)));
-                    continue;
+                    return false;
                 }
                 RecycleBinRepository.MoveToRecycleBin(shortcut.Id, recycleBackup);
             }
+            return true;
         }
 
         private static bool IsApplicationShellTarget(string? path)
