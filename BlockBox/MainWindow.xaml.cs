@@ -6073,12 +6073,19 @@ namespace BlockBox
             {
                 SidebarAddBt.HorizontalAlignment = HorizontalAlignment.Stretch;
                 SidebarAddBt.CornerRadius = new CornerRadius(18.5);
+                AddBtnText.Visibility = Visibility.Visible;
+                AddBtnText.Opacity = 0;
+                AddBtnIcon.FontSize = 14;
+                SidebarAddBt.Padding = new Thickness(12, 0, 12, 0);
                 ToggleSidebarIcon.Glyph = "\uE76B";
             }
             else
             {
                 SidebarAddBt.HorizontalAlignment = HorizontalAlignment.Center;
                 SidebarAddBt.CornerRadius = new CornerRadius(18);
+                AddBtnText.Visibility = Visibility.Visible;
+                AddBtnIcon.FontSize = 13;
+                SidebarAddBt.Padding = new Thickness(0, 0, 0, 0);
                 ToggleSidebarIcon.Glyph = "\uE76C";
             }
 
@@ -6123,9 +6130,10 @@ namespace BlockBox
                 SidebarAddBt.CornerRadius = new CornerRadius(18);
                 SidebarAddBt.HorizontalAlignment = HorizontalAlignment.Center;
                 SidebarAddBt.Margin = new Thickness(9);
-                AddBtnText.Visibility = Visibility.Visible;
+                // 收起时隐藏文字，避免不可见文字仍参与 StackPanel 测量，把“+”挤到左边。
+                AddBtnText.Visibility = Visibility.Collapsed;
                 AddBtnText.Opacity = 0;
-                AddBtnIcon.FontSize = 11;
+                AddBtnIcon.FontSize = 13;
                 SidebarAddBt.Padding = new Thickness(0, 0, 0, 0);
                 ToggleSidebarIcon.Glyph = "\uE76C";
             }
@@ -6400,6 +6408,19 @@ namespace BlockBox
 
                     AddBtnText.Opacity =
                         textToOpacity;
+                    if (_isSidebarExpanded)
+                    {
+                        AddBtnText.Visibility = Visibility.Visible;
+                        AddBtnIcon.FontSize = 14;
+                        SidebarAddBt.Padding = new Thickness(12, 0, 12, 0);
+                    }
+                    else
+                    {
+                        // 收起动画结束后隐藏文字，去掉 StackPanel 的 spacing，保证“+”严格居中。
+                        AddBtnText.Visibility = Visibility.Collapsed;
+                        AddBtnIcon.FontSize = 13;
+                        SidebarAddBt.Padding = new Thickness(0, 0, 0, 0);
+                    }
                     UpdateTitleBarLayout(toWidth);
 
                     ReapplyAllNavMenuContainers();

@@ -198,8 +198,10 @@
                             <Button.RenderTransform>
                                 <TranslateTransform X="0" />
                             </Button.RenderTransform>
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <FontIcon x:Name="AddBtnIcon" Glyph="&#xE710;" FontSize="14"/>
+                            <StackPanel Orientation="Horizontal" Spacing="8"
+                                        HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <FontIcon x:Name="AddBtnIcon" Glyph="&#xE710;" FontSize="14"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                 <TextBlock x:Name="AddBtnText" 
                                        Text="{x:Bind helpers:LanguageService.Translate('添加'), Mode=OneWay}" 
                                        Opacity="1"/>
