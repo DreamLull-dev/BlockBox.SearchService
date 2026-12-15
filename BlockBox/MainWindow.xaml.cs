@@ -6073,11 +6073,12 @@ namespace BlockBox
             {
                 SidebarAddBt.HorizontalAlignment = HorizontalAlignment.Stretch;
                 SidebarAddBt.CornerRadius = new CornerRadius(18.5);
-                // 动画期间只保留居中的图标，避免文字占位把“+”推到左侧；动画结束再显示文字。
-                AddBtnText.Visibility = Visibility.Collapsed;
+                // 展开时文字从一开始就参与布局（透明度 0→1 淡入），图标和文字一起排版，
+                // 避免动画结束时文字突然出现造成图标跳动。
+                AddBtnText.Visibility = Visibility.Visible;
                 AddBtnText.Opacity = 0;
                 AddBtnIcon.FontSize = 14;
-                SidebarAddBt.Padding = new Thickness(0, 0, 0, 0);
+                SidebarAddBt.Padding = new Thickness(12, 0, 12, 0);
                 ToggleSidebarIcon.Glyph = "\uE76B";
             }
             else

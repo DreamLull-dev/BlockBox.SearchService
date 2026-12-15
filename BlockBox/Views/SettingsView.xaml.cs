@@ -578,6 +578,7 @@ namespace BlockBox.Views
             PrimaryColorPicker.Color = ParseColor(Read("Global", "PrimaryBackground", SettingsDefaults.PrimaryBackground));
             PrimaryButtonBackground = new SolidColorBrush(PrimaryColorPicker.Color);
             PrimaryColorBrush = new SolidColorBrush(PrimaryColorPicker.Color);
+            ApplyBackButtonBorder(PrimaryColorPicker.Color);
 
             MainContentColorPicker.Color = ParseColor(Read("Global", "MainContentBackground", SettingsDefaults.MainContentBackground));
             SidebarBackgroundColorPicker.Color = ParseColor(Read("Sidebar", "BackgroundColor", SettingsDefaults.SidebarBackgroundColor));
@@ -763,6 +764,17 @@ namespace BlockBox.Views
                 : TextColorHelper.IsOpaqueBlack(color);
             _ini?.WriteValue("Global", key, auto.ToString().ToLowerInvariant());
             return auto;
+        }
+
+        private void ApplyBackButtonBorder(Windows.UI.Color color)
+        {
+            // 与侧栏添加按钮一致：自定义背景色 Alpha ≤ 30% 时显示 0.6 边框，
+            // 颜色为背景色去掉透明度后的颜色。
+            bool show = color.A <= 77;
+            BackButton.BorderThickness = show ? new Thickness(0.6) : new Thickness(0);
+            BackButton.BorderBrush = show
+                ? new SolidColorBrush(Windows.UI.Color.FromArgb(255, color.R, color.G, color.B))
+                : new SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0));
         }
 
         private void SaveColor(string section, string key, Windows.UI.Color color)
@@ -1153,6 +1165,7 @@ namespace BlockBox.Views
             SidebarBackgroundColorPicker.Color = sidebarColor;
             PrimaryButtonBackground = new SolidColorBrush(primaryColor);
             PrimaryColorBrush = new SolidColorBrush(primaryColor);
+            ApplyBackButtonBorder(primaryColor);
             MainContentColorBrush = new SolidColorBrush(secondaryColor);
             SidebarBackgroundColorBrush = new SolidColorBrush(sidebarColor);
             _ini.WriteValue("Global", "PrimaryBackground", primary);
@@ -1192,6 +1205,7 @@ namespace BlockBox.Views
                 BlockBox.Helpers.WindowAcrylicHelper.UpdateAll(args.NewColor);
                 PrimaryButtonBackground = new SolidColorBrush(args.NewColor);
                 PrimaryColorBrush = new SolidColorBrush(args.NewColor);
+                ApplyBackButtonBorder(args.NewColor);
             }
             else if (sender == MainContentColorPicker)
             {
