@@ -10127,6 +10127,15 @@ namespace BlockBox
             SearchBoxBorder.Background = sharedBackgroundBrush;
             // ================= 2. 左侧菜单添加按钮背景颜色 =================
             SidebarAddBt.Background = sharedBackgroundBrush;
+            // “自定义背景色”（PrimaryBackground）带透明度时，给添加按钮加 0.6 白色边框；
+            // 不透明时移除边框。
+            bool addButtonHasTransparentBackground = sharedColor.A < 255;
+            SidebarAddBt.BorderThickness = addButtonHasTransparentBackground
+                ? new Thickness(0.6)
+                : new Thickness(0);
+            SidebarAddBt.BorderBrush = addButtonHasTransparentBackground
+                ? new SolidColorBrush(Color.FromArgb(255, 255, 255, 255))
+                : new SolidColorBrush(Color.FromArgb(0, 0, 0, 0));
 
             CategoryEditPanelControl.ApplyConfirmButtonBackground(sharedBackgroundBrush);
             TabEditPanelControl.ApplyConfirmButtonBackground(sharedBackgroundBrush);
