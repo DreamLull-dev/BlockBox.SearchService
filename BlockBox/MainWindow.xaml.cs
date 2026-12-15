@@ -6109,6 +6109,7 @@ namespace BlockBox
                 AddBtnText.Visibility = Visibility.Visible;
                 AddBtnText.Opacity = 1;
                 AddBtnIcon.FontSize = 14;
+                SidebarAddBt.Padding = new Thickness(12, 0);
                 ToggleSidebarIcon.Glyph = "\uE76B";
             }
             else
@@ -6124,7 +6125,8 @@ namespace BlockBox
                 SidebarAddBt.Margin = new Thickness(9);
                 AddBtnText.Visibility = Visibility.Visible;
                 AddBtnText.Opacity = 0;
-                AddBtnIcon.FontSize = 14;
+                AddBtnIcon.FontSize = 11;
+                SidebarAddBt.Padding = new Thickness(0);
                 ToggleSidebarIcon.Glyph = "\uE76C";
             }
             UpdateTitleBarLayout(_isSidebarExpanded ? SidebarExpandedWidth : SidebarCollapsedWidth);
@@ -10134,7 +10136,7 @@ namespace BlockBox
                 ? new Thickness(0.6)
                 : new Thickness(0);
             SidebarAddBt.BorderBrush = addButtonHasTransparentBackground
-                ? new SolidColorBrush(Color.FromArgb(255, 255, 255, 255))
+                ? new SolidColorBrush(Color.FromArgb(255, sharedColor.R, sharedColor.G, sharedColor.B))
                 : new SolidColorBrush(Color.FromArgb(0, 0, 0, 0));
 
             CategoryEditPanelControl.ApplyConfirmButtonBackground(sharedBackgroundBrush);
