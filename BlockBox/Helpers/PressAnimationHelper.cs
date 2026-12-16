@@ -17,12 +17,12 @@ namespace BlockBox.Helpers
         /// <summary>
         /// 保留原有的“弹一下”动画入口，供没有指针事件场景的调用方继续使用。
         /// </summary>
-        public static void PlayBounce(UIElement element, double scale = 1.05, double scaleDown = 1.0)
+        public static void PlayBounce(UIElement element, double scale = 1.07, double scaleDown = 1.0)
         {
             if (element == null) return;
             var state = GetOrCreateState(element, out var scaleTransform);
             StopPressAnimation(state);
-            PlayBounceCore(scaleTransform, state, 0.8, scale, scaleDown, 80, 130, 160);
+            PlayBounceCore(scaleTransform, state, 0.92, scale, scaleDown, 80, 130, 160);
         }
 
         public static readonly DependencyProperty EnableBounceProperty =
@@ -69,27 +69,92 @@ namespace BlockBox.Helpers
                 return;
 
             var state = GetOrCreateState(element, out var scaleTransform);
+            if (state.IsPressed)
+                FinishPress(element, state, rebound: false);
+
             StopPressAnimation(state);
             state.IsPressed = true;
-            state.Animation = AnimateTo(scaleTransform, state, current => 0.8, TimeSpan.FromMilliseconds(80), null);
+            state.PointerId = e.Pointer.PointerId;
+            state.HasCapture = element.CapturePointer(e.Pointer);
+            // 捕获失败时（例如 ButtonBase 自己持有捕获或元素不支持捕获），
+            // 在 XamlRoot 上监听任意位置的松开，避免移出控件后缩放卡在按下状态。
+            if (!state.HasCapture)
+                AttachRootFallback(element, state);
+
+            state.Animation = AnimateTo(scaleTransform, state, current => 0.92, TimeSpan.FromMilliseconds(80), null);
         }
 
         private static void OnPointerReleased(object sender, PointerRoutedEventArgs e)
         {
             if (sender is not UIElement element) return;
             if (!_states.TryGetValue(element, out var state) || !state.IsPressed) return;
+            if (state.PointerId != 0 && state.PointerId != e.Pointer.PointerId) return;
 
-            var scaleTransform = EnsureScaleTransform(element, out var transform);
+            FinishPress(element, state, rebound: true);
+        }
+
+        private static void FinishPress(UIElement element, PressState state, bool rebound)
+        {
+            if (!state.IsPressed) return;
             state.IsPressed = false;
+            DetachRootFallback(state);
+
+            var scaleTransform = EnsureScaleTransform(element, out _);
             StopPressAnimation(state);
 
-            var current = Math.Max(0.01, scaleTransform.ScaleX);
-            var durationBounce = TimeSpan.FromMilliseconds(130);
-            var durationBack = TimeSpan.FromMilliseconds(160);
-            var sb = CreateReleaseStoryboard(scaleTransform, current,
-                durationBounce, durationBack, state);
-            state.Animation = sb;
-            sb.Begin();
+            if (rebound)
+            {
+                var sb = CreateReleaseStoryboard(scaleTransform,
+                    Math.Max(0.01, scaleTransform.ScaleX),
+                    TimeSpan.FromMilliseconds(130),
+                    TimeSpan.FromMilliseconds(160),
+                    state);
+                state.Animation = sb;
+                sb.Begin();
+            }
+            else
+            {
+                state.Animation = AnimateTo(scaleTransform, state,
+                    current => 1.0, TimeSpan.FromMilliseconds(110), null);
+            }
+
+            state.HasCapture = false;
+            state.PointerId = 0;
+        }
+
+        private static void AttachRootFallback(UIElement element, PressState state)
+        {
+            if (state.RootReleaseTarget != null) return;
+            if (element.XamlRoot?.Content is not UIElement root) return;
+
+            PointerEventHandler releaseHandler = (_, args) =>
+            {
+                if (state.PointerId == 0 || args.Pointer.PointerId != state.PointerId) return;
+                FinishPress(element, state, rebound: true);
+            };
+            PointerEventHandler cancelHandler = (_, args) =>
+            {
+                if (state.PointerId == 0 || args.Pointer.PointerId != state.PointerId) return;
+                FinishPress(element, state, rebound: false);
+            };
+
+            state.RootReleaseTarget = root;
+            state.RootReleaseHandler = releaseHandler;
+            state.RootCancelHandler = cancelHandler;
+            root.AddHandler(UIElement.PointerReleasedEvent, releaseHandler, handledEventsToo: true);
+            root.AddHandler(UIElement.PointerCanceledEvent, cancelHandler, handledEventsToo: true);
+        }
+
+        private static void DetachRootFallback(PressState state)
+        {
+            if (state.RootReleaseTarget == null) return;
+            if (state.RootReleaseHandler != null)
+                state.RootReleaseTarget.RemoveHandler(UIElement.PointerReleasedEvent, state.RootReleaseHandler);
+            if (state.RootCancelHandler != null)
+                state.RootReleaseTarget.RemoveHandler(UIElement.PointerCanceledEvent, state.RootCancelHandler);
+            state.RootReleaseTarget = null;
+            state.RootReleaseHandler = null;
+            state.RootCancelHandler = null;
         }
 
         private static Storyboard CreateReleaseStoryboard(ScaleTransform scaleTransform, double current,
@@ -108,7 +173,7 @@ namespace BlockBox.Helpers
                 animation.KeyFrames.Add(new EasingDoubleKeyFrame
                 {
                     KeyTime = KeyTime.FromTimeSpan(bounce),
-                    Value = 1.05,
+                    Value = 1.07,
                     EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
                 });
                 animation.KeyFrames.Add(new EasingDoubleKeyFrame
@@ -155,12 +220,7 @@ namespace BlockBox.Helpers
         private static void CancelPress(UIElement element)
         {
             if (!_states.TryGetValue(element, out var state) || !state.IsPressed) return;
-
-            state.IsPressed = false;
-            var scaleTransform = EnsureScaleTransform(element, out _);
-            StopPressAnimation(state);
-            state.Animation = AnimateTo(scaleTransform, state,
-                current => 1.0, TimeSpan.FromMilliseconds(110), null);
+            FinishPress(element, state, rebound: false);
         }
 
         private static PressState GetOrCreateState(UIElement element, out ScaleTransform scaleTransform)
@@ -309,6 +369,11 @@ namespace BlockBox.Helpers
         {
             public bool IsPressed { get; set; }
             public Storyboard? Animation { get; set; }
+            public uint PointerId { get; set; }
+            public bool HasCapture { get; set; }
+            public UIElement? RootReleaseTarget { get; set; }
+            public PointerEventHandler? RootReleaseHandler { get; set; }
+            public PointerEventHandler? RootCancelHandler { get; set; }
         }
     }
 }
