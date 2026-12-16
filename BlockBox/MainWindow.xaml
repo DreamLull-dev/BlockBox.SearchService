@@ -274,7 +274,6 @@
                                       Padding="0,0"
                                       Background="#02FFFFFF">
                                         <Border x:Name="CategoryRootBackground"
-                                                helpers:PressAnimationHelper.EnableBounce="True"
                                             CornerRadius="6"
                                             Background="Transparent"
                                             HorizontalAlignment="Stretch"

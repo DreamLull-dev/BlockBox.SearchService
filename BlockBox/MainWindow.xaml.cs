@@ -9759,6 +9759,7 @@ namespace BlockBox
             var item = CurrentShortcuts[index];
             EnsureShortcutMotionState(element);
             ResetShortcutMotionState(element);
+            PressAnimationHelper.ResetTree(element);
             PrepareShortcutVisual(element, item);
 
             // 新建/复用的卡片也要立刻套用当前字体色，否则会停留在主题默认黑色。
@@ -9812,6 +9813,7 @@ namespace BlockBox
         {
             if (args.Element is not FrameworkElement element) return;
 
+            PressAnimationHelper.ResetTree(element);
             RemoveShortcutMotionState(element);
 
             var icon = FindChildByName<FontIcon>(element, "ItemIcon");

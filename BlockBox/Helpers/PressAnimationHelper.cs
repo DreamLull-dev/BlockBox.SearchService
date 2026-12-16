@@ -14,15 +14,65 @@ namespace BlockBox.Helpers
         private static readonly ConditionalWeakTable<UIElement, object> _attachedElements = new();
         private static readonly ConditionalWeakTable<UIElement, PressState> _states = new();
 
-        /// <summary>
-        /// 保留原有的“弹一下”动画入口，供没有指针事件场景的调用方继续使用。
-        /// </summary>
         public static void PlayBounce(UIElement element, double scale = 1.07, double scaleDown = 1.0)
         {
             if (element == null) return;
             var state = GetOrCreateState(element, out var scaleTransform);
-            StopPressAnimation(state);
-            PlayBounceCore(scaleTransform, state, 0.92, scale, scaleDown, 80, 130, 160);
+            StopAnimation(state);
+            int version = state.Version;
+            PlayBounceCore(scaleTransform, state, version, 0.92, scale, scaleDown, 80, 130, 160);
+        }
+
+        /// <summary>立即终止并还原某个元素的按压状态，用于动态元素回收/换数据。</summary>
+        public static void Reset(UIElement element)
+        {
+            if (element == null) return;
+            if (!_states.TryGetValue(element, out var state)) return;
+
+            state.IsPressed = false;
+            state.PointerId = 0;
+            state.HasCapture = false;
+            state.Version++;
+            StopAnimation(state);
+            DetachRootFallback(state);
+
+            if (state.ScaleTransform != null)
+            {
+                state.ScaleTransform.ScaleX = 1.0;
+                state.ScaleTransform.ScaleY = 1.0;
+            }
+        }
+
+        /// <summary>递归重置树内所有已绑定按压动画的元素。</summary>
+        public static void ResetTree(DependencyObject root)
+        {
+            if (root == null) return;
+            if (root is UIElement element && _states.TryGetValue(element, out _))
+                Reset(element);
+
+            if (root is Panel panel)
+            {
+                foreach (var child in panel.Children)
+                    if (child is DependencyObject childObject)
+                        ResetTree(childObject);
+            }
+            else if (root is Border border && border.Child is DependencyObject borderChild)
+            {
+                ResetTree(borderChild);
+            }
+            else if (root is ContentControl contentControl
+                     && contentControl.Content is DependencyObject content)
+            {
+                ResetTree(content);
+            }
+
+            int count = VisualTreeHelper.GetChildrenCount(root);
+            for (int i = 0; i < count; i++)
+            {
+                var child = VisualTreeHelper.GetChild(root, i);
+                if (child is DependencyObject childObject)
+                    ResetTree(childObject);
+            }
         }
 
         public static readonly DependencyProperty EnableBounceProperty =
@@ -41,7 +91,11 @@ namespace BlockBox.Helpers
         private static void OnEnableBounceChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
         {
             if (d is not UIElement element) return;
-            if (!(bool)e.NewValue) return;
+            if (!(bool)e.NewValue)
+            {
+                Reset(element);
+                return;
+            }
 
             if (_attachedElements.TryGetValue(element, out _)) return;
             _attachedElements.Add(element, new object());
@@ -54,8 +108,12 @@ namespace BlockBox.Helpers
                 new PointerEventHandler(OnPointerCanceled), handledEventsToo: true);
             element.AddHandler(UIElement.PointerCaptureLostEvent,
                 new PointerEventHandler(OnPointerCaptureLost), handledEventsToo: true);
+
             if (element is FrameworkElement frameworkElement)
+            {
                 frameworkElement.Unloaded += OnElementUnloaded;
+                frameworkElement.DataContextChanged += OnElementDataContextChanged;
+            }
         }
 
         private static void OnPointerPressed(object sender, PointerRoutedEventArgs e)
@@ -72,16 +130,17 @@ namespace BlockBox.Helpers
             if (state.IsPressed)
                 FinishPress(element, state, rebound: false);
 
-            StopPressAnimation(state);
+            StopAnimation(state);
+            int version = state.Version;
             state.IsPressed = true;
             state.PointerId = e.Pointer.PointerId;
             state.HasCapture = element.CapturePointer(e.Pointer);
-            // 捕获失败时（例如 ButtonBase 自己持有捕获或元素不支持捕获），
-            // 在 XamlRoot 上监听任意位置的松开，避免移出控件后缩放卡在按下状态。
             if (!state.HasCapture)
                 AttachRootFallback(element, state);
 
-            state.Animation = AnimateTo(scaleTransform, state, current => 0.92, TimeSpan.FromMilliseconds(80), null);
+            var from = Math.Max(0.01, scaleTransform.ScaleX);
+            AnimateTo(scaleTransform, state, version, from, 0.92,
+                TimeSpan.FromMilliseconds(80), null);
         }
 
         private static void OnPointerReleased(object sender, PointerRoutedEventArgs e)
@@ -93,33 +152,69 @@ namespace BlockBox.Helpers
             FinishPress(element, state, rebound: true);
         }
 
+        private static void OnPointerCanceled(object sender, PointerRoutedEventArgs e)
+        {
+            if (sender is UIElement element)
+                CancelPress(element);
+        }
+
+        private static void OnPointerCaptureLost(object sender, PointerRoutedEventArgs e)
+        {
+            if (sender is not UIElement element) return;
+            if (!_states.TryGetValue(element, out var state) || !state.IsPressed) return;
+            if (state.PointerId != 0 && state.PointerId != e.Pointer.PointerId) return;
+
+            var point = e.GetCurrentPoint(element);
+            bool released = !point.IsInContact
+                || (e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse
+                    && !point.Properties.IsLeftButtonPressed);
+
+            // ButtonBase 释放捕获时可能先触发 CaptureLost 再触发 Released：
+            // 此时指针已经松开，应走 1.07 回弹；如果指针仍按住（被父控件抢走捕获），
+            // 则复位到 1，等待后续手势，不允许卡在 0.92。
+            FinishPress(element, state, rebound: released);
+        }
+
+        private static void OnElementUnloaded(object sender, RoutedEventArgs e)
+        {
+            if (sender is UIElement element)
+                Reset(element);
+        }
+
+        private static void OnElementDataContextChanged(FrameworkElement sender, DataContextChangedEventArgs args)
+        {
+            Reset(sender);
+        }
+
+        private static void CancelPress(UIElement element)
+        {
+            if (!_states.TryGetValue(element, out var state) || !state.IsPressed) return;
+            FinishPress(element, state, rebound: false);
+        }
+
         private static void FinishPress(UIElement element, PressState state, bool rebound)
         {
             if (!state.IsPressed) return;
             state.IsPressed = false;
+            state.PointerId = 0;
+            state.HasCapture = false;
             DetachRootFallback(state);
 
             var scaleTransform = EnsureScaleTransform(element, out _);
-            StopPressAnimation(state);
+            StopAnimation(state);
+            int version = state.Version;
+            var from = Math.Max(0.01, scaleTransform.ScaleX);
 
             if (rebound)
             {
-                var sb = CreateReleaseStoryboard(scaleTransform,
-                    Math.Max(0.01, scaleTransform.ScaleX),
-                    TimeSpan.FromMilliseconds(130),
-                    TimeSpan.FromMilliseconds(160),
-                    state);
-                state.Animation = sb;
-                sb.Begin();
+                StartReleaseAnimation(scaleTransform, state, version, from,
+                    TimeSpan.FromMilliseconds(130), TimeSpan.FromMilliseconds(160));
             }
             else
             {
-                state.Animation = AnimateTo(scaleTransform, state,
-                    current => 1.0, TimeSpan.FromMilliseconds(110), null);
+                AnimateTo(scaleTransform, state, version, from, 1.0,
+                    TimeSpan.FromMilliseconds(110), null);
             }
-
-            state.HasCapture = false;
-            state.PointerId = 0;
         }
 
         private static void AttachRootFallback(UIElement element, PressState state)
@@ -157,76 +252,12 @@ namespace BlockBox.Helpers
             state.RootCancelHandler = null;
         }
 
-        private static Storyboard CreateReleaseStoryboard(ScaleTransform scaleTransform, double current,
-            TimeSpan bounce, TimeSpan back, PressState state)
-        {
-            var total = bounce + back;
-            var sx = new DoubleAnimationUsingKeyFrames { Duration = total };
-            var sy = new DoubleAnimationUsingKeyFrames { Duration = total };
-            foreach (var animation in new[] { sx, sy })
-            {
-                animation.KeyFrames.Add(new EasingDoubleKeyFrame
-                {
-                    KeyTime = KeyTime.FromTimeSpan(TimeSpan.Zero),
-                    Value = current
-                });
-                animation.KeyFrames.Add(new EasingDoubleKeyFrame
-                {
-                    KeyTime = KeyTime.FromTimeSpan(bounce),
-                    Value = 1.07,
-                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-                });
-                animation.KeyFrames.Add(new EasingDoubleKeyFrame
-                {
-                    KeyTime = KeyTime.FromTimeSpan(total),
-                    Value = 1.0,
-                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut }
-                });
-            }
-            var storyboard = new Storyboard();
-            Storyboard.SetTarget(sx, scaleTransform);
-            Storyboard.SetTargetProperty(sx, "ScaleX");
-            Storyboard.SetTarget(sy, scaleTransform);
-            Storyboard.SetTargetProperty(sy, "ScaleY");
-            storyboard.Children.Add(sx);
-            storyboard.Children.Add(sy);
-            storyboard.Completed += (_, _) =>
-            {
-                scaleTransform.ScaleX = 1.0;
-                scaleTransform.ScaleY = 1.0;
-                state.Animation = null;
-            };
-            return storyboard;
-        }
-
-        private static void OnPointerCanceled(object sender, PointerRoutedEventArgs e)
-        {
-            if (sender is UIElement element)
-                CancelPress(element);
-        }
-
-        private static void OnPointerCaptureLost(object sender, PointerRoutedEventArgs e)
-        {
-            if (sender is UIElement element)
-                CancelPress(element);
-        }
-
-        private static void OnElementUnloaded(object sender, RoutedEventArgs e)
-        {
-            if (sender is UIElement element)
-                CancelPress(element);
-        }
-
-        private static void CancelPress(UIElement element)
-        {
-            if (!_states.TryGetValue(element, out var state) || !state.IsPressed) return;
-            FinishPress(element, state, rebound: false);
-        }
-
         private static PressState GetOrCreateState(UIElement element, out ScaleTransform scaleTransform)
         {
             scaleTransform = EnsureScaleTransform(element, out _);
-            return _states.GetValue(element, _ => new PressState());
+            var state = _states.GetValue(element, _ => new PressState());
+            state.ScaleTransform = scaleTransform;
+            return state;
         }
 
         private static ScaleTransform EnsureScaleTransform(UIElement element, out ScaleTransform scaleTransform)
@@ -256,7 +287,6 @@ namespace BlockBox.Helpers
                 return scaleTransform;
             }
 
-            // 保留已有的平移等变换，而不是直接覆盖整个 RenderTransform。
             scaleTransform = new ScaleTransform { ScaleX = 1, ScaleY = 1 };
             if (element.RenderTransform is { } existingTransform)
             {
@@ -273,8 +303,9 @@ namespace BlockBox.Helpers
             return scaleTransform;
         }
 
-        private static void StopPressAnimation(PressState state)
+        private static void StopAnimation(PressState state)
         {
+            state.Version++;
             if (state.Animation != null)
             {
                 state.Animation.Stop();
@@ -283,12 +314,9 @@ namespace BlockBox.Helpers
         }
 
         private static Storyboard AnimateTo(ScaleTransform scaleTransform, PressState state,
-            Func<double, double> target, TimeSpan duration, Action? completed)
+            int version, double from, double to, TimeSpan duration, Action? completed)
         {
-            var from = Math.Max(0.01, scaleTransform.ScaleX);
-            var to = target(from);
             var sb = new Storyboard();
-
             var sx = new DoubleAnimation
             {
                 From = from,
@@ -311,17 +339,70 @@ namespace BlockBox.Helpers
             sb.Children.Add(sy);
             sb.Completed += (_, _) =>
             {
+                if (version != state.Version) return;
                 scaleTransform.ScaleX = to;
                 scaleTransform.ScaleY = to;
-                state.Animation = null;
+                if (ReferenceEquals(state.Animation, sb))
+                    state.Animation = null;
                 completed?.Invoke();
             };
+            state.Animation = sb;
             sb.Begin();
             return sb;
         }
 
+        private static void StartReleaseAnimation(ScaleTransform scaleTransform, PressState state,
+            int version, double from, TimeSpan bounce, TimeSpan back)
+        {
+            var total = bounce + back;
+            scaleTransform.ScaleX = from;
+            scaleTransform.ScaleY = from;
+
+            var sx = new DoubleAnimationUsingKeyFrames { Duration = total };
+            var sy = new DoubleAnimationUsingKeyFrames { Duration = total };
+            foreach (var animation in new[] { sx, sy })
+            {
+                animation.KeyFrames.Add(new EasingDoubleKeyFrame
+                {
+                    KeyTime = KeyTime.FromTimeSpan(TimeSpan.Zero),
+                    Value = from
+                });
+                animation.KeyFrames.Add(new EasingDoubleKeyFrame
+                {
+                    KeyTime = KeyTime.FromTimeSpan(bounce),
+                    Value = 1.07,
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                });
+                animation.KeyFrames.Add(new EasingDoubleKeyFrame
+                {
+                    KeyTime = KeyTime.FromTimeSpan(total),
+                    Value = 1.0,
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut }
+                });
+            }
+
+            var storyboard = new Storyboard();
+            Storyboard.SetTarget(sx, scaleTransform);
+            Storyboard.SetTargetProperty(sx, "ScaleX");
+            Storyboard.SetTarget(sy, scaleTransform);
+            Storyboard.SetTargetProperty(sy, "ScaleY");
+            storyboard.Children.Add(sx);
+            storyboard.Children.Add(sy);
+            storyboard.Completed += (_, _) =>
+            {
+                if (version != state.Version) return;
+                scaleTransform.ScaleX = 1.0;
+                scaleTransform.ScaleY = 1.0;
+                if (ReferenceEquals(state.Animation, storyboard))
+                    state.Animation = null;
+            };
+            state.Animation = storyboard;
+            storyboard.Begin();
+        }
+
         private static void PlayBounceCore(ScaleTransform scaleTransform, PressState state,
-            double start, double peak, double end, int pressMs, int bounceMs, int settleMs)
+            int version, double start, double peak, double end,
+            int pressMs, int bounceMs, int settleMs)
         {
             var sb = new Storyboard();
             var duration = TimeSpan.FromMilliseconds(pressMs + bounceMs + settleMs);
@@ -357,9 +438,11 @@ namespace BlockBox.Helpers
             sb.Children.Add(sy);
             sb.Completed += (_, _) =>
             {
+                if (version != state.Version) return;
                 scaleTransform.ScaleX = end;
                 scaleTransform.ScaleY = end;
-                state.Animation = null;
+                if (ReferenceEquals(state.Animation, sb))
+                    state.Animation = null;
             };
             state.Animation = sb;
             sb.Begin();
@@ -369,8 +452,10 @@ namespace BlockBox.Helpers
         {
             public bool IsPressed { get; set; }
             public Storyboard? Animation { get; set; }
+            public int Version { get; set; }
             public uint PointerId { get; set; }
             public bool HasCapture { get; set; }
+            public ScaleTransform? ScaleTransform { get; set; }
             public UIElement? RootReleaseTarget { get; set; }
             public PointerEventHandler? RootReleaseHandler { get; set; }
             public PointerEventHandler? RootCancelHandler { get; set; }
