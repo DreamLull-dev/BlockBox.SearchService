@@ -1685,9 +1685,11 @@ namespace BlockBox
     ListViewBase sender,
     ContainerContentChangingEventArgs args)
         {
+            if (args.ItemContainer is not ListViewItem lvi) return;
+            // 退出回收队列/容器换数据前先清掉按压缩放，避免分类项复用后卡在 0.92。
+            PressAnimationHelper.ResetTree(lvi);
             if (args.InRecycleQueue) return;
             if (args.Item is not Category cat) return;
-            if (args.ItemContainer is not ListViewItem lvi) return;
 
             FontSizeHelper.ApplyGlobalFontSizeToTree(lvi);
 
@@ -9759,8 +9761,10 @@ namespace BlockBox
             var item = CurrentShortcuts[index];
             EnsureShortcutMotionState(element);
             ResetShortcutMotionState(element);
-            PressAnimationHelper.ResetTree(element);
             PrepareShortcutVisual(element, item);
+            PressAnimationHelper.ResetTree(element);
+            if (FindChildByName<Border>(element, "ShortcutCard") is Border pressCard)
+                PressAnimationHelper.Reset(pressCard);
 
             // 新建/复用的卡片也要立刻套用当前字体色，否则会停留在主题默认黑色。
             TextColorHelper.ApplyForegroundToTree(

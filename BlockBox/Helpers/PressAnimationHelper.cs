@@ -32,7 +32,6 @@ namespace BlockBox.Helpers
             state.IsPressed = false;
             state.PointerId = 0;
             state.HasCapture = false;
-            state.Version++;
             StopAnimation(state);
             DetachRootFallback(state);
 
@@ -134,9 +133,16 @@ namespace BlockBox.Helpers
             int version = state.Version;
             state.IsPressed = true;
             state.PointerId = e.Pointer.PointerId;
-            state.HasCapture = element.CapturePointer(e.Pointer);
-            if (!state.HasCapture)
-                AttachRootFallback(element, state);
+
+            // CapturePointer 可能同步触发父级抢占捕获 / PointerCaptureLost / DataContextChanged。
+            // 这些事件会递增 Version 并把 IsPressed 复位；只有本次按压仍然有效时才继续播放 0.92 动画。
+            bool captured = element.CapturePointer(e.Pointer);
+            if (!state.IsPressed || state.Version != version || state.PointerId != e.Pointer.PointerId)
+                return;
+
+            state.HasCapture = captured;
+            // 无论捕获是否成功都挂根节点兜底：捕获成功后也可能被父容器或虚拟化元素抢走。
+            AttachRootFallback(element, state);
 
             var from = Math.Max(0.01, scaleTransform.ScaleX);
             AnimateTo(scaleTransform, state, version, from, 0.92,
