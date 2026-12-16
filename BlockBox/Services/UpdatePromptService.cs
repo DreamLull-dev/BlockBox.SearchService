@@ -1,6 +1,8 @@
 using BlockBox.Helpers;
 using BlockBox.Views;
 using Microsoft.UI.Xaml;
+using System;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace BlockBox.Services
@@ -11,27 +13,159 @@ namespace BlockBox.Services
     /// </summary>
     internal static class UpdatePromptService
     {
+        private static bool _updateCheckInProgress;
+        private static ScanProgressWindow? _updateProgressWindow;
+
         internal static async Task CheckAsync(Window owner)
         {
-            (UpdateCheckStatus status, string? message) = await AppUpdateService.CheckAsync();
-            switch (status)
+            if (_updateCheckInProgress)
             {
-                case UpdateCheckStatus.Available:
-                    await InstallAsync(owner);
-                    break;
-                case UpdateCheckStatus.UpToDate:
-                    await ShowInfoAsync(owner, "检查更新",
-                        LanguageService.TranslateFormat("当前版本 {version}，已是最新版本。",
-                            ("{version}", AppUpdateService.VersionText)));
-                    break;
-                case UpdateCheckStatus.NotPackaged:
-                    await ShowStoreInfoAsync(owner);
-                    break;
-                default:
-                    await ShowInfoAsync(owner, "检查更新",
-                        LanguageService.TranslateFormat("更新检查失败：{message}", ("{message}", message ?? "")));
-                    break;
+                if (_updateProgressWindow is { IsClosed: false } existing)
+                {
+                    existing.Activate();
+                    return;
+                }
+
+                // 后台检查仍在进行，只是用户关闭了进度窗：重新显示进度窗即可。
+                ShowUpdateProgressWindow(owner);
+                return;
             }
+
+            _updateCheckInProgress = true;
+            using var hintCts = new CancellationTokenSource();
+            ScanProgressWindow progressWindow = ShowUpdateProgressWindow(owner);
+            _ = ShowSlowNetworkHintsAsync(progressWindow, hintCts.Token);
+            bool hadVisibleProgress = true;
+
+            try
+            {
+                var checkTask = AppUpdateService.CheckAsync();
+                var timeoutTask = Task.Delay(TimeSpan.FromSeconds(60));
+                var completed = await Task.WhenAny(checkTask, timeoutTask);
+                hadVisibleProgress = _updateProgressWindow is { IsClosed: false };
+                hintCts.Cancel();
+
+                if (completed == timeoutTask)
+                {
+                    AppUpdateService.InvalidatePendingCheck();
+                    CloseUpdateProgressWindow();
+                    await ShowUpdateTimeoutAsync(owner);
+                    return;
+                }
+
+                (UpdateCheckStatus status, string? message) = await checkTask;
+                CloseUpdateProgressWindow();
+
+                switch (status)
+                {
+                    case UpdateCheckStatus.Available:
+                        if (hadVisibleProgress)
+                            await InstallAsync(owner);
+                        else
+                            ShowAvailableUpdateNotice(owner);
+                        break;
+                    case UpdateCheckStatus.UpToDate:
+                        if (hadVisibleProgress)
+                            await ShowInfoAsync(owner, "检查更新",
+                                LanguageService.TranslateFormat("当前版本 {version}，已是最新版本。",
+                                    ("{version}", AppUpdateService.VersionText)));
+                        break;
+                    case UpdateCheckStatus.NotPackaged:
+                        if (hadVisibleProgress)
+                            await ShowStoreInfoAsync(owner);
+                        break;
+                    default:
+                        if (hadVisibleProgress)
+                            await ShowInfoAsync(owner, "检查更新",
+                                LanguageService.TranslateFormat("更新检查失败：{message}", ("{message}", message ?? "")));
+                        break;
+                }
+            }
+            catch (Exception ex)
+            {
+                CloseUpdateProgressWindow();
+                if (hadVisibleProgress)
+                    await ShowInfoAsync(owner, "检查更新",
+                        LanguageService.TranslateFormat("更新检查失败：{message}", ("{message}", ex.Message)));
+            }
+            finally
+            {
+                hintCts.Cancel();
+                CloseUpdateProgressWindow();
+                _updateCheckInProgress = false;
+            }
+        }
+
+        private static ScanProgressWindow ShowUpdateProgressWindow(Window owner)
+        {
+            if (_updateProgressWindow is { IsClosed: false } existing)
+            {
+                existing.Activate();
+                return existing;
+            }
+
+            var window = new ScanProgressWindow(
+                "检查更新",
+                "正在检查更新，请等待...",
+                "检查完成，正在关闭...");
+            _updateProgressWindow = window;
+            ModalWindowHelper.SetOwner(owner, window);
+            window.Closed += (_, _) =>
+            {
+                // 用户关闭进度窗不取消后台检查；检测到更新时改走左下角消息提示。
+                if (ReferenceEquals(_updateProgressWindow, window))
+                    _updateProgressWindow = null;
+            };
+            window.Activate();
+            return window;
+        }
+
+        private static void CloseUpdateProgressWindow()
+        {
+            var window = _updateProgressWindow;
+            _updateProgressWindow = null;
+            if (window is { IsClosed: false })
+                window.CloseIfOpen();
+        }
+
+        private static async Task ShowSlowNetworkHintsAsync(ScanProgressWindow window, CancellationToken token)
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(6), token);
+                window.SetStatus("网络环境不太理想，正在努力连接 Microsoft Store 检查更新...");
+                await Task.Delay(TimeSpan.FromSeconds(9), token);
+                window.SetStatus("网络访问应用商店可能较慢，仍在检测新版本，请稍候...");
+                await Task.Delay(TimeSpan.FromSeconds(15), token);
+                window.SetStatus("仍在努力检测，请稍等；也可以稍后重试。");
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }
+
+        private static void ShowAvailableUpdateNotice(Window owner)
+        {
+            string version = AppUpdateService.PendingVersionText ?? "";
+            var main = owner as MainWindow ?? App.MainWindow as MainWindow;
+            main?.ShowUpdateAvailableNotice(version);
+        }
+
+        private static async Task ShowUpdateTimeoutAsync(Window owner)
+        {
+            bool hasStore = !string.IsNullOrWhiteSpace(SupportInfo.StoreProductId);
+            var dialog = new ConfirmationWindow("检查更新",
+                LanguageService.Translate("检查更新超时，当前网络连接 Microsoft Store 较慢或不可用，请稍后重试。或手动打开Microsoft Store检测更新"),
+                hasStore ? "打开 Microsoft Store" : "关闭",
+                hasStore ? "关闭" : null);
+            await ModalWindowHelper.ShowModalAsync(owner, dialog);
+            if (hasStore && dialog.Result == 1)
+                await AppUpdateService.OpenStorePageAsync();
+        }
+
+        internal static async Task ShowUpdateInstallPromptAsync(Window owner)
+        {
+            await InstallAsync(owner);
         }
 
         private static FeedbackWindow? _feedbackWindow;

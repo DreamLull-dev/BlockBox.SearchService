@@ -1,4 +1,7 @@
-﻿using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using System;
@@ -8,125 +11,19 @@ namespace BlockBox.Helpers
 {
     public static class PressAnimationHelper
     {
-        // 记录已经挂过事件的元素，避免重复挂
         private static readonly ConditionalWeakTable<UIElement, object> _attachedElements = new();
+        private static readonly ConditionalWeakTable<UIElement, PressState> _states = new();
 
         /// <summary>
-        /// 播放一次"弹一下"动画：1 → scale → scaleDown → 1
+        /// 保留原有的“弹一下”动画入口，供没有指针事件场景的调用方继续使用。
         /// </summary>
-        /// <param name="element">目标控件</param>
-        /// <param name="scale">放大峰值，默认 1.10</param>
-        /// <param name="scaleDown">回弹谷值，默认 0.95</param>
-        public static void PlayBounce(UIElement element, double scale = 1.02, double scaleDown = 0.98)
+        public static void PlayBounce(UIElement element, double scale = 1.05, double scaleDown = 1.0)
         {
             if (element == null) return;
-
-            // ==== 1. 获取或创建 ScaleTransform ====
-            ScaleTransform? st = null;
-
-            if (element.RenderTransform is ScaleTransform directScale)
-            {
-                st = directScale;
-            }
-            else if (element.RenderTransform is TransformGroup group)
-            {
-                foreach (var child in group.Children)
-                {
-                    if (child is ScaleTransform s) { st = s; break; }
-                }
-                if (st == null)
-                {
-                    st = new ScaleTransform { ScaleX = 1, ScaleY = 1 };
-                    group.Children.Add(st);
-                }
-            }
-            else
-            {
-                st = new ScaleTransform { ScaleX = 1, ScaleY = 1 };
-                element.RenderTransform = st;
-            }
-
-            element.RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5);
-
-            // ==== 2. 三段时长 ====
-            var upDur = TimeSpan.FromMilliseconds(100);
-            var downDur = TimeSpan.FromMilliseconds(120);
-            var backDur = TimeSpan.FromMilliseconds(120);
-            var totalDur = upDur + downDur + backDur;
-
-            var easeOut = new CubicEase { EasingMode = EasingMode.EaseOut };
-            var easeInOut = new CubicEase { EasingMode = EasingMode.EaseInOut };
-
-            var sb = new Storyboard();
-
-            // ==== 3. ScaleX：关键帧动画（1 → scale → scaleDown → 1） ====
-            var scaleXAnim = new DoubleAnimationUsingKeyFrames
-            {
-                Duration = totalDur
-            };
-            scaleXAnim.KeyFrames.Add(new EasingDoubleKeyFrame
-            {
-                KeyTime = KeyTime.FromTimeSpan(TimeSpan.Zero),
-                Value = 1.0
-            });
-            scaleXAnim.KeyFrames.Add(new EasingDoubleKeyFrame
-            {
-                KeyTime = KeyTime.FromTimeSpan(upDur),
-                Value = scale,
-                EasingFunction = easeOut
-            });
-            scaleXAnim.KeyFrames.Add(new EasingDoubleKeyFrame
-            {
-                KeyTime = KeyTime.FromTimeSpan(upDur + downDur),
-                Value = scaleDown,
-                EasingFunction = easeInOut
-            });
-            scaleXAnim.KeyFrames.Add(new EasingDoubleKeyFrame
-            {
-                KeyTime = KeyTime.FromTimeSpan(totalDur),
-                Value = 1.0,
-                EasingFunction = easeOut
-            });
-            Storyboard.SetTarget(scaleXAnim, st);
-            Storyboard.SetTargetProperty(scaleXAnim, "ScaleX");
-            sb.Children.Add(scaleXAnim);
-
-            // ==== 4. ScaleY：关键帧动画（和 ScaleX 同步） ====
-            var scaleYAnim = new DoubleAnimationUsingKeyFrames
-            {
-                Duration = totalDur
-            };
-            scaleYAnim.KeyFrames.Add(new EasingDoubleKeyFrame
-            {
-                KeyTime = KeyTime.FromTimeSpan(TimeSpan.Zero),
-                Value = 1.0
-            });
-            scaleYAnim.KeyFrames.Add(new EasingDoubleKeyFrame
-            {
-                KeyTime = KeyTime.FromTimeSpan(upDur),
-                Value = scale,
-                EasingFunction = easeOut
-            });
-            scaleYAnim.KeyFrames.Add(new EasingDoubleKeyFrame
-            {
-                KeyTime = KeyTime.FromTimeSpan(upDur + downDur),
-                Value = scaleDown,
-                EasingFunction = easeInOut
-            });
-            scaleYAnim.KeyFrames.Add(new EasingDoubleKeyFrame
-            {
-                KeyTime = KeyTime.FromTimeSpan(totalDur),
-                Value = 1.0,
-                EasingFunction = easeOut
-            });
-            Storyboard.SetTarget(scaleYAnim, st);
-            Storyboard.SetTargetProperty(scaleYAnim, "ScaleY");
-            sb.Children.Add(scaleYAnim);
-
-            sb.Begin();
+            var state = GetOrCreateState(element, out var scaleTransform);
+            StopPressAnimation(state);
+            PlayBounceCore(scaleTransform, state, 0.8, scale, scaleDown, 80, 130, 160);
         }
-
-        // ==================== 附加属性：XAML 一行启用 ====================
 
         public static readonly DependencyProperty EnableBounceProperty =
             DependencyProperty.RegisterAttached(
@@ -144,28 +41,274 @@ namespace BlockBox.Helpers
         private static void OnEnableBounceChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
         {
             if (d is not UIElement element) return;
+            if (!(bool)e.NewValue) return;
 
-            if (!(bool)e.NewValue)
-            {
-                // 属性被设为 false，可以不处理，因为事件监听还在
-                return;
-            }
-
-            // 防重复挂载
             if (_attachedElements.TryGetValue(element, out _)) return;
             _attachedElements.Add(element, new object());
 
-            if (element is Microsoft.UI.Xaml.Controls.Primitives.ButtonBase btn)
+            element.AddHandler(UIElement.PointerPressedEvent,
+                new PointerEventHandler(OnPointerPressed), handledEventsToo: true);
+            element.AddHandler(UIElement.PointerReleasedEvent,
+                new PointerEventHandler(OnPointerReleased), handledEventsToo: true);
+            element.AddHandler(UIElement.PointerCanceledEvent,
+                new PointerEventHandler(OnPointerCanceled), handledEventsToo: true);
+            element.AddHandler(UIElement.PointerCaptureLostEvent,
+                new PointerEventHandler(OnPointerCaptureLost), handledEventsToo: true);
+            if (element is FrameworkElement frameworkElement)
+                frameworkElement.Unloaded += OnElementUnloaded;
+        }
+
+        private static void OnPointerPressed(object sender, PointerRoutedEventArgs e)
+        {
+            if (sender is not UIElement element) return;
+            if (element is Control control && !control.IsEnabled) return;
+
+            var point = e.GetCurrentPoint(element);
+            if (e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse
+                && !point.Properties.IsLeftButtonPressed)
+                return;
+
+            var state = GetOrCreateState(element, out var scaleTransform);
+            StopPressAnimation(state);
+            state.IsPressed = true;
+            state.Animation = AnimateTo(scaleTransform, state, current => 0.8, TimeSpan.FromMilliseconds(80), null);
+        }
+
+        private static void OnPointerReleased(object sender, PointerRoutedEventArgs e)
+        {
+            if (sender is not UIElement element) return;
+            if (!_states.TryGetValue(element, out var state) || !state.IsPressed) return;
+
+            var scaleTransform = EnsureScaleTransform(element, out var transform);
+            state.IsPressed = false;
+            StopPressAnimation(state);
+
+            var current = Math.Max(0.01, scaleTransform.ScaleX);
+            var durationBounce = TimeSpan.FromMilliseconds(130);
+            var durationBack = TimeSpan.FromMilliseconds(160);
+            var sb = CreateReleaseStoryboard(scaleTransform, current,
+                durationBounce, durationBack, state);
+            state.Animation = sb;
+            sb.Begin();
+        }
+
+        private static Storyboard CreateReleaseStoryboard(ScaleTransform scaleTransform, double current,
+            TimeSpan bounce, TimeSpan back, PressState state)
+        {
+            var total = bounce + back;
+            var sx = new DoubleAnimationUsingKeyFrames { Duration = total };
+            var sy = new DoubleAnimationUsingKeyFrames { Duration = total };
+            foreach (var animation in new[] { sx, sy })
             {
-                // ButtonBase 系（Button / ToggleButton / RepeatButton / DropDownButton 等）
-                btn.Click += (s, args) => PlayBounce(btn);
+                animation.KeyFrames.Add(new EasingDoubleKeyFrame
+                {
+                    KeyTime = KeyTime.FromTimeSpan(TimeSpan.Zero),
+                    Value = current
+                });
+                animation.KeyFrames.Add(new EasingDoubleKeyFrame
+                {
+                    KeyTime = KeyTime.FromTimeSpan(bounce),
+                    Value = 1.05,
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                });
+                animation.KeyFrames.Add(new EasingDoubleKeyFrame
+                {
+                    KeyTime = KeyTime.FromTimeSpan(total),
+                    Value = 1.0,
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut }
+                });
+            }
+            var storyboard = new Storyboard();
+            Storyboard.SetTarget(sx, scaleTransform);
+            Storyboard.SetTargetProperty(sx, "ScaleX");
+            Storyboard.SetTarget(sy, scaleTransform);
+            Storyboard.SetTargetProperty(sy, "ScaleY");
+            storyboard.Children.Add(sx);
+            storyboard.Children.Add(sy);
+            storyboard.Completed += (_, _) =>
+            {
+                scaleTransform.ScaleX = 1.0;
+                scaleTransform.ScaleY = 1.0;
+                state.Animation = null;
+            };
+            return storyboard;
+        }
+
+        private static void OnPointerCanceled(object sender, PointerRoutedEventArgs e)
+        {
+            if (sender is UIElement element)
+                CancelPress(element);
+        }
+
+        private static void OnPointerCaptureLost(object sender, PointerRoutedEventArgs e)
+        {
+            if (sender is UIElement element)
+                CancelPress(element);
+        }
+
+        private static void OnElementUnloaded(object sender, RoutedEventArgs e)
+        {
+            if (sender is UIElement element)
+                CancelPress(element);
+        }
+
+        private static void CancelPress(UIElement element)
+        {
+            if (!_states.TryGetValue(element, out var state) || !state.IsPressed) return;
+
+            state.IsPressed = false;
+            var scaleTransform = EnsureScaleTransform(element, out _);
+            StopPressAnimation(state);
+            state.Animation = AnimateTo(scaleTransform, state,
+                current => 1.0, TimeSpan.FromMilliseconds(110), null);
+        }
+
+        private static PressState GetOrCreateState(UIElement element, out ScaleTransform scaleTransform)
+        {
+            scaleTransform = EnsureScaleTransform(element, out _);
+            return _states.GetValue(element, _ => new PressState());
+        }
+
+        private static ScaleTransform EnsureScaleTransform(UIElement element, out ScaleTransform scaleTransform)
+        {
+            if (element.RenderTransform is ScaleTransform direct)
+            {
+                scaleTransform = direct;
+                element.RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5);
+                return scaleTransform;
+            }
+
+            if (element.RenderTransform is TransformGroup group)
+            {
+                foreach (var child in group.Children)
+                {
+                    if (child is ScaleTransform existing)
+                    {
+                        scaleTransform = existing;
+                        element.RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5);
+                        return scaleTransform;
+                    }
+                }
+
+                scaleTransform = new ScaleTransform { ScaleX = 1, ScaleY = 1 };
+                group.Children.Add(scaleTransform);
+                element.RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5);
+                return scaleTransform;
+            }
+
+            // 保留已有的平移等变换，而不是直接覆盖整个 RenderTransform。
+            scaleTransform = new ScaleTransform { ScaleX = 1, ScaleY = 1 };
+            if (element.RenderTransform is { } existingTransform)
+            {
+                var wrapped = new TransformGroup();
+                wrapped.Children.Add(existingTransform);
+                wrapped.Children.Add(scaleTransform);
+                element.RenderTransform = wrapped;
             }
             else
             {
-                // 其他可点击控件（GridViewItem / ListViewItem / 自定义卡片等）
-                // 用 Tapped 兜底
-                element.Tapped += (s, args) => PlayBounce(element);
+                element.RenderTransform = scaleTransform;
             }
+            element.RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5);
+            return scaleTransform;
+        }
+
+        private static void StopPressAnimation(PressState state)
+        {
+            if (state.Animation != null)
+            {
+                state.Animation.Stop();
+                state.Animation = null;
+            }
+        }
+
+        private static Storyboard AnimateTo(ScaleTransform scaleTransform, PressState state,
+            Func<double, double> target, TimeSpan duration, Action? completed)
+        {
+            var from = Math.Max(0.01, scaleTransform.ScaleX);
+            var to = target(from);
+            var sb = new Storyboard();
+
+            var sx = new DoubleAnimation
+            {
+                From = from,
+                To = to,
+                Duration = duration,
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            };
+            var sy = new DoubleAnimation
+            {
+                From = from,
+                To = to,
+                Duration = duration,
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            };
+            Storyboard.SetTarget(sx, scaleTransform);
+            Storyboard.SetTargetProperty(sx, "ScaleX");
+            Storyboard.SetTarget(sy, scaleTransform);
+            Storyboard.SetTargetProperty(sy, "ScaleY");
+            sb.Children.Add(sx);
+            sb.Children.Add(sy);
+            sb.Completed += (_, _) =>
+            {
+                scaleTransform.ScaleX = to;
+                scaleTransform.ScaleY = to;
+                state.Animation = null;
+                completed?.Invoke();
+            };
+            sb.Begin();
+            return sb;
+        }
+
+        private static void PlayBounceCore(ScaleTransform scaleTransform, PressState state,
+            double start, double peak, double end, int pressMs, int bounceMs, int settleMs)
+        {
+            var sb = new Storyboard();
+            var duration = TimeSpan.FromMilliseconds(pressMs + bounceMs + settleMs);
+            var sx = new DoubleAnimationUsingKeyFrames { Duration = duration };
+            var sy = new DoubleAnimationUsingKeyFrames { Duration = duration };
+
+            foreach (var animation in new[] { sx, sy })
+            {
+                animation.KeyFrames.Add(new EasingDoubleKeyFrame
+                {
+                    KeyTime = KeyTime.FromTimeSpan(TimeSpan.Zero),
+                    Value = start
+                });
+                animation.KeyFrames.Add(new EasingDoubleKeyFrame
+                {
+                    KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(pressMs)),
+                    Value = peak,
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                });
+                animation.KeyFrames.Add(new EasingDoubleKeyFrame
+                {
+                    KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(pressMs + bounceMs)),
+                    Value = end,
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut }
+                });
+            }
+
+            Storyboard.SetTarget(sx, scaleTransform);
+            Storyboard.SetTargetProperty(sx, "ScaleX");
+            Storyboard.SetTarget(sy, scaleTransform);
+            Storyboard.SetTargetProperty(sy, "ScaleY");
+            sb.Children.Add(sx);
+            sb.Children.Add(sy);
+            sb.Completed += (_, _) =>
+            {
+                scaleTransform.ScaleX = end;
+                scaleTransform.ScaleY = end;
+                state.Animation = null;
+            };
+            state.Animation = sb;
+            sb.Begin();
+        }
+
+        private sealed class PressState
+        {
+            public bool IsPressed { get; set; }
+            public Storyboard? Animation { get; set; }
         }
     }
 }

@@ -1,6 +1,7 @@
 using BlockBox.Helpers;
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using Windows.ApplicationModel;
 using Windows.Services.Store;
@@ -31,6 +32,15 @@ namespace BlockBox.Services
     internal static class AppUpdateService
     {
         private static IReadOnlyList<StorePackageUpdate>? _pendingUpdates;
+        private static int _checkRequestId;
+
+        /// <summary>使尚未返回的旧检查结果失效（主动超时或开始新检查时使用）。</summary>
+        internal static void InvalidatePendingCheck()
+        {
+            Interlocked.Increment(ref _checkRequestId);
+            _pendingUpdates = null;
+            PendingVersionText = null;
+        }
 
         /// <summary>当前是否是带应用商店身份的打包版本。</summary>
         internal static bool IsPackaged { get; } = DetectPackaged();
@@ -42,6 +52,7 @@ namespace BlockBox.Services
 
         internal static async Task<(UpdateCheckStatus Status, string? Message)> CheckAsync()
         {
+            int requestId = Interlocked.Increment(ref _checkRequestId);
             _pendingUpdates = null;
             PendingVersionText = null;
             if (!IsPackaged) return (UpdateCheckStatus.NotPackaged, null);
@@ -50,6 +61,8 @@ namespace BlockBox.Services
             {
                 var context = StoreContext.GetDefault();
                 IReadOnlyList<StorePackageUpdate> updates = await context.GetAppAndOptionalStorePackageUpdatesAsync();
+                if (requestId != Volatile.Read(ref _checkRequestId))
+                    return (UpdateCheckStatus.Failed, "stale check result");
                 _pendingUpdates = updates;
                 if (updates.Count == 0) return (UpdateCheckStatus.UpToDate, null);
 

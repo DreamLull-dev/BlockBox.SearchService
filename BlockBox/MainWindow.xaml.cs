@@ -1944,18 +1944,15 @@ namespace BlockBox
         {
             await CloseSettingsWithAnimationAsync(restoreEmptyHint: false);
 
-            var confirm = new ContentDialog
-            {
-                Title = "导入已安装程序",
-                Content = "将扫描本机已安装程序，并按类别加入「全部应用 / 游戏 / 办公 / 音乐」四个分类。\n" +
-                          "该操作可能耗时数十秒，是否继续？",
-                PrimaryButtonText = "开始",
-                CloseButtonText = "取消",
-                DefaultButton = ContentDialogButton.Close,
-                XamlRoot = Content.XamlRoot
-            };
-            LanguageService.ApplyDialog(confirm, LanguageService.CurrentLanguageCode);
-            if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
+            var confirm = new AcrylicMessageWindow(
+                "导入已安装程序",
+                "将扫描本机已安装程序，并按类别加入「全部应用 / 游戏 / 办公 / 音乐」四个分类。\n" +
+                "该操作可能耗时数十秒，是否继续？",
+                "开始",
+                "取消",
+                owner: this);
+            await ModalWindowHelper.ShowModalAsync(this, confirm);
+            if (confirm.Result != 1) return;
 
             _programFilter = ProgramFilter.LoadOrCreateDefault(_programFilterPath);
 
@@ -2048,12 +2045,13 @@ namespace BlockBox
                         }
                         content.Children.Add(new ScrollViewer { MaxHeight = 260, Content = details });
                     }
-                    var dialog = new ContentDialog
-                    {
-                        Title = LanguageService.Translate("导入完成："), Content = content,
-                        CloseButtonText = LanguageService.Translate("确定"), XamlRoot = Content.XamlRoot
-                    };
-                    await dialog.ShowAsync();
+                    var dialog = new AcrylicMessageWindow(
+                        "导入完成：",
+                        content,
+                        "确定",
+                        null,
+                        owner: this);
+                    await ModalWindowHelper.ShowModalAsync(this, dialog);
                 }
             }
             catch (Exception ex)

@@ -25,13 +25,20 @@ namespace BlockBox.Views
         private bool _closeRequested;
         private DispatcherQueueTimer? _closeTimer;
         private string _status = "正在准备扫描...";
+        private readonly string _titleKey;
+        private readonly string _closeStatus;
 
-        public ScanProgressWindow()
+        public ScanProgressWindow(string titleKey = "正在扫描程序",
+            string initialStatus = "正在准备扫描...",
+            string closeStatus = "扫描完成，正在关闭...")
         {
+            _titleKey = titleKey;
+            _closeStatus = closeStatus;
+            _status = initialStatus;
             InitializeComponent();
             BlockBox.Helpers.WindowAcrylicHelper.Apply(this);
             _dragBlocker = new WindowDragBlocker(this);
-            Title = LanguageService.Translate("正在扫描程序");
+            Title = LanguageService.Translate(_titleKey);
             StatusText.Text = LanguageService.TranslateProgress(_status);
             LanguageService.LanguageChanged += LanguageService_LanguageChanged;
             ExtendsContentIntoTitleBar = true;
@@ -80,10 +87,12 @@ namespace BlockBox.Views
             DispatcherQueue.TryEnqueue(() =>
             {
                 if (_isClosed) return;
-                Title = LanguageService.Translate("正在扫描程序");
+                Title = LanguageService.Translate(_titleKey);
                 StatusText.Text = LanguageService.TranslateProgress(_status);
             });
         }
+
+        public bool IsClosed => _isClosed;
 
         public void CloseIfOpen()
         {
@@ -95,7 +104,7 @@ namespace BlockBox.Views
             if (_isClosed)
                 return;
 
-            SetStatus("扫描完成，正在关闭...");
+            SetStatus(_closeStatus);
             _closeTimer = DispatcherQueue.CreateTimer();
             _closeTimer.Interval = TimeSpan.FromMilliseconds(200);
             _closeTimer.Tick += CloseTimer_Tick;
