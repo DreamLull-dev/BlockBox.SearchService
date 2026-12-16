@@ -537,23 +537,28 @@
                         <StackPanel x:Name="TabBarRightHost" Grid.Column="2"
                                     Orientation="Horizontal" VerticalAlignment="Center"
                                     HorizontalAlignment="Right">
-                            <Button x:Name="ModeSwitcher"
-                                helpers:PressAnimationHelper.EnableBounce="True"
-                                BorderThickness="0.6"
-                                MinWidth="100"
-                                Height="30"
-                                CornerRadius="15"
-                                Margin="0,0,7,0"
-                                Padding="18,4,5,4"
-                                Foreground="{ThemeResource TextFillColorTabBarBrush}"
-                                VerticalAlignment="Center"
-                                FontSize="{x:Bind helpers:FontSizeHelper.ContentSmallFontSize}"
-                                Click="ModeSwitcher_Click">
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <TextBlock x:Name="ModeSwitcherText" VerticalAlignment="Center"/>
-                                    <FontIcon Glyph="&#xE70D;" FontSize="10"/>
-                                </StackPanel>
-                            </Button>
+                            <!-- 稳定的 Flyout 锚点：按钮按压缩放时不影响菜单弹窗的定位 -->
+                            <Grid x:Name="ModeSwitcherAnchor"
+                                  Margin="0,0,7,0"
+                                  VerticalAlignment="Center">
+                                <Button x:Name="ModeSwitcher"
+                                    helpers:PressAnimationHelper.EnableBounce="True"
+                                    BorderThickness="0.6"
+                                    MinWidth="100"
+                                    Height="30"
+                                    CornerRadius="15"
+                                    Margin="0"
+                                    Padding="18,4,5,4"
+                                    Foreground="{ThemeResource TextFillColorTabBarBrush}"
+                                    VerticalAlignment="Center"
+                                    FontSize="{x:Bind helpers:FontSizeHelper.ContentSmallFontSize}"
+                                    Click="ModeSwitcher_Click">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <TextBlock x:Name="ModeSwitcherText" VerticalAlignment="Center"/>
+                                        <FontIcon Glyph="&#xE70D;" FontSize="10"/>
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
                             <!-- 关闭搜索窗体后渐入；宽度 0→40 的动画同时让 ModeSwitcher 左移、标签区收窄 -->
                             <Grid x:Name="SearchLauncherHost" Width="0" Opacity="0" Visibility="Collapsed"
                                   VerticalAlignment="Center" SizeChanged="SearchLauncherHost_SizeChanged">

@@ -70,9 +70,9 @@ namespace BlockBox
             // ⚠️ 关键：禁止系统约束到窗口内，避免向上翻转
             flyout.ShouldConstrainToRootBounds = false;
 
-            flyout.ShowAt(ModeSwitcher, new FlyoutShowOptions
+            flyout.ShowAt(ModeSwitcherAnchor, new FlyoutShowOptions
             {
-                Position = new Windows.Foundation.Point(0, ModeSwitcher.ActualHeight),
+                Position = new Windows.Foundation.Point(0, ModeSwitcherAnchor.ActualHeight),
                 Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft,
                 ShowMode = FlyoutShowMode.Standard
             });
